@@ -86,7 +86,7 @@ export function OvBody({ data: raw, error, onJump }) {
         {noData && <div className="ov-nodata"><b>{dst ? `${dst.label}.` : 'No data from the rig in this period.'}</b> {dst ? dst.detail : noData.reason}
             {' '}Last data received: {noData.last_sample_t ? fmtTime(noData.last_sample_t, true) : 'none in the last 30 days'}.
             {noData.last_sample_t && onJump && <button type="button" onClick={() => onJump(noData.last_sample_t)}>Show last recorded data</button>}</div>}
-        {data.simulated && <div className="wb-sim">DEMO MODE — SIMULATED DATA · simulated signals and sample configuration run through the real calculations · SIMULATED EXAMPLE — NOT VALIDATED</div>}
+        {data.simulated && <div className="wb-sim">SIMULATED EXAMPLE — NOT VALIDATED</div>}
         {/* 1. parameter strip */}
         <div className="ov-strip">{data.strip.map(p => { const [I, col, f, unit, d] = STRIP[p.key]; const raw = p.unit === 'raw';
             return <div key={p.key} className={`ov-card ov-click is-${p.status === 'Live' ? 'live' : 'off'}`} role="button" tabIndex={0} onClick={() => openStrip(p)} title={`${p.note || ''}${p.t ? ` · sample ${fmtTime(p.t, true)}` : ''}${p.status === 'Stale' ? ` · stale (${fmtDur(p.age_s)} old)` : ''}`}>

@@ -2,9 +2,8 @@ import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, Link } from 'react-router-dom'
 
 import WellManager from './components/WellManager'
-import ViewerTwin from './pages/ViewerTwin';
 
-import { clearAuthSession, getStoredRole, hasStoredToken, isAdmin, isOperator, isViewer, storeAuthSession } from './auth';
+import { clearAuthSession, getStoredRole, hasStoredToken, isAdmin, isOperator, storeAuthSession } from './auth';
 import { loginUser } from './api';
 import ongcLogo from './assets/ongc_logo.png';
 
@@ -35,6 +34,7 @@ const MudPump = lazyWithPreload(() => import('./pages/MudPump'));
 const Operation = lazyWithPreload(() => import('./pages/Operation'));
 const PredictiveIntelligence = lazyWithPreload(() => import('./components/Analytics/rig/pages').then(m => ({ default: m.PredictivePage })));
 const Reports = lazyWithPreload(() => import('./pages/Reports'));
+const Setup = lazyWithPreload(() => import('./pages/Setup'));
 const RigPerformance = lazyWithPreload(() => import('./components/Analytics/rig/pages').then(m => ({ default: m.RigKpiPage })));
 const RigAnalyticsConfiguration = lazyWithPreload(() => import('./components/Analytics/rig/RigConfig'));
 const Users = lazyWithPreload(() => import('./pages/Users'));
@@ -200,9 +200,8 @@ function App() {
 function AppShell({ role }) {
     const location = useLocation();
     const operatorOnly = isOperator(role);
-    const viewerOnly = isViewer(role);
-    const defaultTwinPath = viewerOnly ? '/viewer-twin' : '/twin';
-    const isViewerTwinPage = location.pathname === '/viewer-twin';
+    const defaultTwinPath = '/twin';
+    const isViewerTwinPage = false;
     const isTwinPage = location.pathname === '/twin' || location.pathname === '/viewer-twin' || location.pathname === '/';
     const isEdrPage  = location.pathname === '/edr';
     const isScrollableMode = role === 'admin' || role === 'viewer';
@@ -253,7 +252,7 @@ function AppShell({ role }) {
                         <Routes>
                             <Route path="/" element={<Navigate to={`${defaultTwinPath}${location.search}`} replace />} />
                             <Route path="/twin" element={<DrillingTwin key="hmi-twin" />} />
-                            {!operatorOnly && <Route path="/viewer-twin" element={<ViewerTwin key="viewer-twin" />} />}
+                            <Route path="/viewer-twin" element={<Navigate to={`/twin${location.search}`} replace />} />
                             {!operatorOnly && <Route path="/operation" element={<Operation />} />}
                             {!operatorOnly && <Route path="/analytics" element={<DrillingOverview />} />}
                             {!operatorOnly && <Route path="/analytics/drilling-performance" element={<DrillingPerformance />} />}
@@ -276,6 +275,7 @@ function AppShell({ role }) {
                             {!operatorOnly && <Route path="/sync" element={<EdgeSyncPage />} />}
                             {!operatorOnly && <Route path="/well" element={<WellPage />} />}
                             {!operatorOnly && <Route path="/users" element={isAdmin(role) ? <Users /> : <Navigate to="/twin" replace />} />}
+                            {!operatorOnly && <Route path="/setup" element={isAdmin(role) ? <Setup /> : <Navigate to="/twin" replace />} />}
                             {!operatorOnly && <Route path="/engine/:id" element={<EngineDetails />} />}
                             <Route path="*" element={<Navigate to={defaultTwinPath} replace />} />
                         </Routes>

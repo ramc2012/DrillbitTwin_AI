@@ -199,13 +199,13 @@ function RigShellFrame({ title, data, loading, error, refresh, selection, childr
             <DataStatusPill fallback={[feed, tone]} mode={mode} />
             <ModeSelector />
             {hideRange ? <span className="ra-tz" title="This page uses fixed windows in the rig time zone">Today · Shift · Last 24 h</span> : <RangeControl />}
+            <Selectors data={data} />
             <button type="button" className="ra-icon-btn" onClick={refresh} title="Refresh now" aria-label="Refresh"><RefreshCw size={14} className={loading ? 'ra-spin' : ''} /></button>
             {PAGE_ID && <button type="button" className="ra-icon-btn" onClick={() => setTrace(true)} title="Sources, methods, configuration and coverage behind this page"><Info size={14} />Evidence</button>}
             {trace && <TraceModal page={PAGE_ID} params={rangeParams(selection || {})} onClose={() => setTrace(false)} />}
             {!hideRange && <button type="button" className="ra-icon-btn" onClick={exportCsv} disabled={exporting || !data} title={simulated ? 'Download simulated data (labelled SIMULATED)' : 'Download the selected period as CSV'}><Download size={14} />{exporting ? 'Exporting' : 'CSV'}</button>}
             {exportError && <span className="ra-err">{exportError}</span>}
         </header>
-        <div className="ra-subhead"><Selectors data={data} /></div>
         <nav className="ra-tabs" aria-label="Rig Analytics pages">
             {RIG_TABS.map(([label, path]) => <Link key={path} to={path} className={pathname === path ? 'is-active' : ''} aria-current={pathname === path ? 'page' : undefined}>{label}</Link>)}
         </nav>

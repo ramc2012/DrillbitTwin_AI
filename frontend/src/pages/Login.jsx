@@ -9,18 +9,12 @@ import twinIcon from '../assets/DrillbitTwin.ico';
 export default function Login({ setAuth, setRole }) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [domain, setDomain] = useState('');
-    const [signInMode, setSignInMode] = useState('local');
     const [error, setError] = useState('');
     const navigate = useNavigate();
 
     const handleLogin = async (event) => {
         event.preventDefault();
         setError('');
-        if (signInMode === 'domain') {
-            setError('Windows Domain sign-in is not configured on this server yet. Use Local account or contact your administrator to connect Active Directory.');
-            return;
-        }
         try {
             const data = await loginUser(username, password);
             storeAuthSession(data);
@@ -66,38 +60,18 @@ export default function Login({ setAuth, setRole }) {
                         <p className="mt-1 text-sm text-slate-400">Sign in to your account</p>
                     </div>
 
-                    <div className="mb-6 grid grid-cols-2 overflow-hidden rounded-lg border border-white/15 bg-slate-950/20" role="tablist" aria-label="Sign-in method">
-                        <button type="button" role="tab" aria-selected={signInMode === 'local'} onClick={() => { setSignInMode('local'); setError(''); }} className={`p-3 text-sm font-semibold transition ${signInMode === 'local' ? 'bg-sky-500/25 text-white ring-1 ring-inset ring-sky-400' : 'text-slate-300 hover:bg-white/5'}`}>
-                            Local account
-                        </button>
-                        <button type="button" role="tab" aria-selected={signInMode === 'domain'} onClick={() => { setSignInMode('domain'); setError(''); }} className={`border-l border-white/10 p-3 text-sm font-semibold transition ${signInMode === 'domain' ? 'bg-sky-500/25 text-white ring-1 ring-inset ring-sky-400' : 'text-slate-300 hover:bg-white/5'}`}>
-                            Windows Domain
-                        </button>
-                    </div>
-
-                    {signInMode === 'domain' && <div className="mb-5 rounded-lg border border-amber-300/25 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-100">
-                        Domain credentials are not sent until Active Directory is configured on the application server.
-                    </div>}
-
                     {error && <div role="alert" className="mb-5 rounded-lg border border-rose-300/30 bg-rose-500/15 p-3 text-sm text-rose-100">{error}</div>}
 
                     <form onSubmit={handleLogin} className="space-y-4">
-                        {signInMode === 'domain' && <label className="block">
-                            <span className="mb-2 block pl-2 text-sm font-medium text-slate-300">Windows Domain <span className="text-cyan-200">*</span></span>
-                            <span className="flex h-[58px] items-center rounded-md border border-slate-400/20 bg-slate-950/20 focus-within:ring-2 focus-within:ring-sky-300">
-                                <input type="text" required autoComplete="organization" aria-label="Windows Domain" placeholder="e.g. COMPANY.LOCAL" className="h-full min-w-0 flex-1 rounded-md bg-transparent px-4 text-base text-white outline-none placeholder:text-slate-400" value={domain} onChange={event => setDomain(event.target.value)} />
-                            </span>
-                        </label>}
-
                         <label className="block">
-                            <span className="mb-2 block pl-2 text-sm font-medium text-slate-300">{signInMode === 'domain' ? 'Domain User ID' : 'User ID'} <span className="text-sky-300">*</span></span>
+                            <span className="mb-2 block pl-2 text-sm font-medium text-slate-300">User ID <span className="text-sky-300">*</span></span>
                             <span className="flex h-[60px] items-center rounded-md border border-slate-400/20 bg-[#286d9b] focus-within:ring-2 focus-within:ring-sky-300 sm:h-16">
                                 <span className="flex h-full w-14 shrink-0 items-center justify-center border-r border-white/10 text-slate-200/80"><User size={21} /></span>
                                 <input
                                     type="text"
                                     required
                                     autoComplete="username"
-                                    aria-label={signInMode === 'domain' ? 'Domain User ID' : 'User ID'}
+                                    aria-label="User ID"
                                     className="h-full min-w-0 flex-1 rounded-r-md bg-transparent px-4 text-lg text-white outline-none placeholder:text-slate-200/60"
                                     value={username}
                                     onChange={event => setUsername(event.target.value)}
@@ -122,7 +96,7 @@ export default function Login({ setAuth, setRole }) {
                         </label>
 
                         <button type="submit" className="mt-2 h-14 w-full rounded-md bg-sky-400 text-base font-extrabold text-slate-950 shadow-lg shadow-sky-950/20 transition hover:bg-sky-300 focus:outline-none focus:ring-2 focus:ring-white/80 active:scale-[0.99]">
-                            {signInMode === 'domain' ? 'DOMAIN SIGN IN' : 'DRILLBIT_TWIN SIGN IN'}
+                            DRILLBIT_TWIN SIGN IN
                         </button>
                         <p className="pt-1 text-center text-xs text-slate-500">© ONGC · Oil and Natural Gas Corporation</p>
                     </form>

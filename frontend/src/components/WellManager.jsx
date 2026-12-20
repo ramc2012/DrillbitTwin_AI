@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import api, { getPreference, setPreference } from '../api';
-import { Monitor, Gauge, ArrowDownCircle, MapPin, ChevronDown, LayoutGrid, Zap, Database, TrendingUp, FileText, Settings, LogOut, ShieldAlert, Activity, RefreshCw, MessageSquare, Layers, Truck, Clock } from 'lucide-react';
+import { Gauge, ArrowDownCircle, MapPin, ChevronDown, LayoutGrid, Zap, Database, TrendingUp, FileText, Settings, LogOut, ShieldAlert, Activity, RefreshCw, MessageSquare, Layers, Truck, Clock } from 'lucide-react';
 import { useRealtimeData } from '../hooks/useRealtimeData';
 import SetDepthModal from './SetDepthModal';
 import WellManagementModal from './WellManagementModal';
@@ -151,17 +151,16 @@ export default function WellManager({ role }) {
     };
 
     const allSidebarItems = [
-        { icon: LayoutGrid, label: 'Rig Overview', path: '/twin' },
-        { icon: Monitor, label: 'DrillBit Twin', path: '/viewer-twin' },
+        { icon: LayoutGrid, label: 'Rig Twin', path: '/twin' },
         { icon: Activity, label: 'EDR', path: '/edr' },
         { icon: TrendingUp, label: 'Rig Analytics', path: '/analytics' },
         { icon: Gauge, label: 'Mud Pump', path: '/mud-pump' },
         { icon: Zap, label: 'Energy Dashboard', path: '/energy' },
         { icon: Gauge, label: 'Gen Set', path: '/genset' },
-        { icon: Database, label: 'WELL CONTROL/FISHING', path: '/bop' },
+        { icon: Database, label: 'Well Control', path: '/bop' },
         { icon: RefreshCw, label: 'Edge Sync', path: '/sync' },
         { icon: MapPin, label: 'Well', path: '/well' },
-        { icon: Settings, label: 'User Management', path: '/users' },
+        { icon: Settings, label: 'Setup', path: '/setup' },
     ];
 
     const isOperatorRole = role === 'operator';
@@ -169,14 +168,20 @@ export default function WellManager({ role }) {
     const sidebarItems = isOperatorRole
         ? allSidebarItems.filter(item => item.path === '/twin' || item.path === '/mud-pump')
         : isViewerRole
-            ? allSidebarItems.filter(item => item.path !== '/users' && item.path !== '/twin')
+            ? allSidebarItems.filter(item => item.path !== '/setup')
             : allSidebarItems;
 
     const currentPath = location.pathname === '/' ? '/twin' : location.pathname;
+    const pageNameAliases = {
+        '/operation': 'Well Control',
+        '/bop': 'Well Control',
+        '/users': 'Setup',
+        '/viewer-twin': 'Rig Twin',
+    };
     const activeSidebarItem = [...sidebarItems.flatMap(item => item.children || [item])]
         .sort((a, b) => b.path.length - a.path.length)
         .find((item) => currentPath === item.path || currentPath.startsWith(`${item.path}/`));
-    const headerPageName = activeSidebarItem?.label || 'DRILLBIT TWIN';
+    const headerPageName = pageNameAliases[currentPath] || activeSidebarItem?.label || 'DRILLBIT TWIN';
 
     return (
         <>
@@ -185,7 +190,7 @@ export default function WellManager({ role }) {
                 <div className="fixed inset-0 z-40" onClick={() => setIsMenuOpen(false)} />
             )}
 
-            <div className="hdr-d relative z-40 flex items-center gap-2.5 px-3" style={{ height: 78, background: 'linear-gradient(90deg, #0a1020, #0f1a33 50%, #0a1020)', borderBottom: '1px solid rgba(99,102,241,0.3)' }}>
+            <div className="hdr-d relative z-40 flex items-center gap-2 px-3" style={{ height: 58, background: 'linear-gradient(90deg, #0a1020, #0f1a33 50%, #0a1020)', borderBottom: '1px solid rgba(99,102,241,0.3)' }}>
                 <style>{`
                     @media (max-width: 1599px) {
                         .hdr-d { gap: 6px !important; padding-left: 6px !important; padding-right: 6px !important; }
@@ -201,12 +206,12 @@ export default function WellManager({ role }) {
                 `}</style>
                 {/* Page button + page menu */}
                 <div className="relative z-50 shrink-0">
-                    <div className="flex overflow-hidden rounded-full" style={{ height: 52, background: 'linear-gradient(90deg,#4f46e5,#0891b2)', boxShadow: '0 0 16px rgba(99,102,241,0.45)' }}>
+                    <div className="flex overflow-hidden rounded-full" style={{ height: 40, background: 'linear-gradient(90deg,#4f46e5,#0891b2)', boxShadow: '0 0 16px rgba(99,102,241,0.45)' }}>
                         <button
                             type="button"
-                            onClick={() => { navigate((isViewerRole ? '/viewer-twin' : '/twin') + location.search); setIsMenuOpen(false); }}
-                            className="hdr-page flex items-center gap-2 pl-5 pr-4 uppercase text-white transition-colors hover:bg-white/10"
-                            style={{ fontSize: 14, fontWeight: 900, letterSpacing: '0.12em' }}
+                            onClick={() => { navigate('/twin'); setIsMenuOpen(false); }}
+                            className="hdr-page flex items-center gap-2 pl-4 pr-3 uppercase text-white transition-colors hover:bg-white/10"
+                            style={{ fontSize: 12, fontWeight: 900, letterSpacing: '0.1em' }}
                             title={`Current page: ${headerPageName}`}
                         >
                             <Layers size={18} /> <span className="max-w-[220px] truncate">{headerPageName}</span>
@@ -232,7 +237,7 @@ export default function WellManager({ role }) {
                                             <button
                                                 key={idx}
                                                 onClick={() => {
-                                                    navigate(`${item.path}${location.search}`);
+                                                    navigate(item.path);
                                                     setIsMenuOpen(false);
                                                 }}
                                                 className={`flex w-full items-center gap-4 px-5 py-3 text-left transition-colors ${
@@ -257,7 +262,7 @@ export default function WellManager({ role }) {
                         type="button"
                         onClick={toggleAlarms}
                         className="shrink-0 rounded-full px-4 uppercase transition-transform active:scale-95"
-                        style={{ height: 52, fontSize: 12, fontWeight: 900, letterSpacing: '0.1em',
+                        style={{ height: 40, fontSize: 11, fontWeight: 900, letterSpacing: '0.1em',
                                  color: globalAlarmsEnabled ? '#0b1220' : '#fff',
                                  background: globalAlarmsEnabled ? '#e2e8f0' : '#991b1b',
                                  border: globalAlarmsEnabled ? '1px solid #fff' : '1px solid #f87171',
@@ -310,18 +315,16 @@ export default function WellManager({ role }) {
                          value={currentTime.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })}
                          sub={currentTime.toLocaleDateString('en-GB')} />
 
-                {!isOperatorRole && (
-                    <button
-                        type="button"
-                        onClick={() => { localStorage.removeItem('token'); window.location.href = '/login'; }}
-                        className="flex shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-300/60"
-                        style={{ width: 46, height: 46, border: '1px solid rgba(165,180,252,0.35)', color: '#c7d2fe' }}
-                        title="Logout"
-                        aria-label="Logout"
-                    >
-                        <LogOut size={19} strokeWidth={2} />
-                    </button>
-                )}
+                <button
+                    type="button"
+                    onClick={() => { localStorage.removeItem('token'); localStorage.removeItem('role'); localStorage.removeItem('user'); window.location.href = '/login'; }}
+                    className="flex shrink-0 items-center justify-center rounded-full transition-colors hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-300/60"
+                    style={{ width: 38, height: 38, border: '1px solid rgba(165,180,252,0.35)', color: '#c7d2fe' }}
+                    title="Logout"
+                    aria-label="Logout"
+                >
+                    <LogOut size={17} strokeWidth={2} />
+                </button>
 
             <SetDepthModal 
                 isOpen={isSetDepthModalOpen}
@@ -336,7 +339,7 @@ export default function WellManager({ role }) {
             />
             <button
                 onClick={() => setIsCentralMessageOpen(true)}
-                className="fixed bottom-4 right-4 z-[110] inline-flex items-center gap-3 rounded-2xl border border-cyan-400/40 bg-cyan-500 px-5 py-3 text-sm font-black uppercase tracking-[0.18em] text-[#041726] shadow-[0_14px_40px_rgba(34,211,238,0.28)] transition hover:translate-y-[-1px] hover:bg-cyan-400 md:bottom-5 md:right-6 md:px-6 md:py-3.5"
+                className="fixed bottom-4 left-4 z-[110] inline-flex items-center gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-500 px-4 py-2.5 text-xs font-black uppercase tracking-[0.14em] text-[#041726] shadow-[0_14px_40px_rgba(34,211,238,0.28)] transition hover:translate-y-[-1px] hover:bg-cyan-400 md:bottom-5 md:left-5"
                 title="Open Central Message Centre"
             >
                 <MessageSquare size={18} strokeWidth={2.6} />
@@ -359,7 +362,7 @@ export default function WellManager({ role }) {
                         <button
                             key={item.path}
                             type="button"
-                            onClick={() => { navigate(`${item.path}${location.search}`); setIsMenuOpen(false); }}
+                            onClick={() => { navigate(item.path); setIsMenuOpen(false); }}
                             aria-current={isActive ? 'page' : undefined}
                             className="flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-[12px] font-bold uppercase tracking-wider transition-colors"
                             style={isActive
@@ -389,17 +392,17 @@ function HdrPill({ icon: Icon, label, value, unit, sub, color, grow = 1, onClick
             onClick={onClick}
             title={title}
             className={`hdr-pill flex min-w-0 items-center gap-3 rounded-full pl-2 transition-[filter,transform] ${onClick ? 'cursor-pointer hover:brightness-125' : ''}`}
-            style={{ flex: `${grow} 1 0`, paddingRight: 18, height: 52,
+                     style={{ flex: `${grow} 1 0`, paddingRight: 12, height: 40,
                      background: `linear-gradient(90deg, ${hexA(color, 0.24)}, rgba(15,23,42,0.6))`,
                      border: `1px solid ${hexA(color, 0.45)}`, boxShadow: `0 0 18px -6px ${hexA(color, 0.7)}` }}
         >
-            <span className="hdr-ic flex shrink-0 items-center justify-center rounded-full" style={{ width: 38, height: 38, background: color, color: '#0b1220', boxShadow: `0 0 12px ${color}` }}>
-                <Icon size={19} strokeWidth={2.5} />
+            <span className="hdr-ic flex shrink-0 items-center justify-center rounded-full" style={{ width: 28, height: 28, background: color, color: '#0b1220', boxShadow: `0 0 12px ${color}` }}>
+                <Icon size={15} strokeWidth={2.5} />
             </span>
             <span className="flex min-w-0 flex-col" style={{ gap: 4 }}>
                 <span className="truncate uppercase" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.16em', color: '#cbd5e1', lineHeight: 1 }}>{label}</span>
                 <span className="flex min-w-0 items-baseline gap-1.5" style={{ lineHeight: 1 }}>
-                    <span id={valueId} className="hdr-val truncate tabular-nums" style={{ fontSize: 21, fontWeight: 900, color: '#fff' }}>{value}</span>
+                    <span id={valueId} className="hdr-val truncate tabular-nums" style={{ fontSize: 16, fontWeight: 900, color: '#fff' }}>{value}</span>
                     {unit && <span style={{ fontSize: 12, fontWeight: 800, color }}>{unit}</span>}
                     {sub && <span className="hdr-sub truncate" style={{ fontSize: 11, fontWeight: 800, color: '#a5b4fc', marginLeft: 6 }}>{sub}</span>}
                 </span>

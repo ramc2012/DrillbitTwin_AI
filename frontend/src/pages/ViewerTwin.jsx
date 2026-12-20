@@ -10,6 +10,7 @@ import SinglePointModal from '../components/SinglePointModal';
 import ParameterSettingsModal, { getAlarmColorClass } from '../components/ParameterSettingsModal';
 import NumericKeypad from '../components/NumericKeypad';
 import { canAccessCalibration, getStoredRole, isViewer } from '../auth';
+import { formatPressure, readBarrierStatus, readLiveNumber } from '../bopStatus';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import './ViewerTwinPolish.css';
@@ -547,7 +548,7 @@ export default function ViewerTwin() {
         { id: 'keyParams', i: 'keyParams', type: 'StatusGrid', title: 'KEY PARAMETERS', x: 3, y: 4, w: 4, h: 3, minW: 2, minH: 2, 
           params: [
               { label: 'ROT.RPM', key: 'RPM', color: 'cyan', icon: 'Activity', unit: '' },
-              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'A' },
+              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'kNm' },
               { label: 'Air Pressure', key: 'rap', color: 'violet', icon: 'Zap', unit: 'psi' },
               { label: 'TLP TORQUE', key: 'Pipe Torque', color: 'rose', icon: 'Settings', unit: 'ft-lbf', defaultMax: 5000 },
               { label: 'TRIP TANK', key: 'TripTank1', color: 'rose', unit: 'm³', defaultMax: 20 },
@@ -1681,34 +1682,38 @@ export default function ViewerTwin() {
                 );
             case 'BOPStatus':
                 const rams = [
-                    { label: 'PIPE', status: '???', color: 'bg-slate-700' },
-                    { label: 'BLIND', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNLR', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNULAR', val: data.AnnularPressure ?? null, unit: 'PSI', color: 'text-cyan-400', defaultMax: 5000 },
-                    { label: 'ACCUM', val: data.AccumPressure ?? null, unit: 'PSI', color: 'text-amber-400', defaultMax: 5000 },
-                    { label: 'MANIFOLD', val: data.ManifoldPressure ?? null, unit: 'PSI', color: 'text-emerald-400', defaultMax: 5000 }
+                    { label: 'PIPE', status: readBarrierStatus(data, ['PipeRamStatus', 'PipeRamUpperStatus', 'PIPE_RAM_UPPER_STATUS']) },
+                    { label: 'BLIND', status: readBarrierStatus(data, ['BlindRamStatus', 'BLIND_RAM_STATUS', 'BLIND_STATUS']) },
+                    { label: 'ANNLR', status: readBarrierStatus(data, ['AnnularStatus', 'ANNULAR_STATUS']) },
+                    { label: 'ANNULAR', val: readLiveNumber(data, ['AnnularPressure', 'ANNULAR PRESSURE']), unit: 'PSI', color: 'text-cyan-400', defaultMax: 5000 },
+                    { label: 'ACCUM', val: readLiveNumber(data, ['AccumPressure', 'AccumulatorPressure', 'AccumulatorPress']), unit: 'PSI', color: 'text-amber-400', defaultMax: 5000 },
+                    { label: 'MANIFOLD', val: readLiveNumber(data, ['ManifoldPressure', 'ManifoldPress']), unit: 'PSI', color: 'text-emerald-400', defaultMax: 5000 }
                 ];
 
                 return (
                     <div className="grid grid-cols-3 grid-rows-2 gap-2 h-full pb-1 px-1">
-                        {rams.map((r, i) => (
+                        {rams.map((r, i) => {
+                            const statusTone = r.status === 'CLOSED' ? 'text-red-400' : r.status === 'OPEN' ? 'text-emerald-400' : 'text-amber-300';
+                            const fill = r.val == null ? 0 : Math.max(6, Math.min(100, (r.val / r.defaultMax) * 100));
+                            return (
                             <div key={i} className="bg-white/[0.03] border border-white/5 rounded-xl p-2 flex flex-col items-start justify-between overflow-hidden">
                                 <span className="text-[9px] text-gray-500 font-black uppercase mb-0.5 w-full text-left">{r.label}</span>
                                 {r.status ? (
-                                    <span className="text-lg leading-none font-black text-white/90">{r.status}</span>
+                                    <span className={`text-sm leading-none font-black ${statusTone}`}>{r.status}</span>
                                 ) : (
                                     <>
                                         <div className="flex items-baseline gap-1">
-                                            <span className={`text-xl leading-none font-black font-sans tabular-nums ${r.color}`}>{formatReading(r.val, 0)}</span>
+                                            <span className={`text-xl leading-none font-black font-sans tabular-nums ${r.color}`}>{formatPressure(r.val, 0)}</span>
                                             <span className="text-[8px] text-gray-600 font-black uppercase">{r.unit}</span>
                                         </div>
                                         <div className="relative mt-1 w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
-                                            <div className={`${r.color.replace('text-', 'bg-')} h-full rounded-full transition-all duration-700`} style={{ width: `${Math.max(6, Math.min(100, (r.val / r.defaultMax) * 100))}%` }} />
+                                            <div className={`${r.color.replace('text-', 'bg-')} h-full rounded-full transition-all duration-700`} style={{ width: `${fill}%` }} />
                                         </div>
                                     </>
                                 )}
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 );
             default:

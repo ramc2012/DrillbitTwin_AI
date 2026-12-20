@@ -1,21 +1,31 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getUsers, createUser, deleteUser, getModbusDevices, createModbusDevice, updateModbusDevice, deleteModbusDevice, toggleModbusDevice, bulkUpdateRegisters, getModbusStatus } from '../api';
 import { User, Plus, Shield, ShieldAlert, Trash2, Edit3, Power, XCircle, ChevronDown, ChevronRight, Save, RotateCcw, Cpu, Wifi, WifiOff } from 'lucide-react';
 
 export default function Users() {
-    const [activeTab, setActiveTab] = useState('users');
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [activeTab, setActiveTab] = useState(searchParams.get('tab') === 'modbus' ? 'modbus' : 'users');
+
+    const selectTab = (tab) => {
+        setActiveTab(tab);
+        const next = new URLSearchParams(searchParams);
+        if (tab === 'modbus') next.set('tab', 'modbus');
+        else next.delete('tab');
+        setSearchParams(next, { replace: true });
+    };
 
     return (
         <div className="p-6">
             <header className="mb-6">
-                <h1 className="text-3xl font-bold">User Management</h1>
-                <p className="text-gray-400">Manage system access, roles, and Modbus configuration</p>
+                <h1 className="text-3xl font-bold">Users and Modbus</h1>
+                <p className="text-gray-400">Manage system access, roles, and Modbus configuration. Other setup is under Setup.</p>
             </header>
 
             {/* Tab Bar */}
             <div className="flex gap-1 mb-6 bg-gray-800/60 p-1 rounded-xl w-fit">
                 <button
-                    onClick={() => setActiveTab('users')}
+                    onClick={() => selectTab('users')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 ${activeTab === 'users'
                         ? 'bg-nov-accent text-white shadow-lg shadow-nov-accent/20'
                         : 'text-gray-400 hover:text-white hover:bg-white/5'
@@ -25,7 +35,7 @@ export default function Users() {
                 </button>
                 
                 <button
-                    onClick={() => setActiveTab('modbus')}
+                    onClick={() => selectTab('modbus')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 ${activeTab === 'modbus'
                         ? 'bg-nov-accent text-white shadow-lg shadow-nov-accent/20'
                         : 'text-gray-400 hover:text-white hover:bg-white/5'
