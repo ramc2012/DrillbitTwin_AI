@@ -1,29 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ShieldAlert, Save, FileText, Calculator } from 'lucide-react';
 import { getRigData } from '../api';
+import { formatPressure, readBarrierStatus, readLiveNumber } from '../bopStatus';
 
-function getNumeric(source, candidates, fallback = 0) {
-    for (const key of candidates) {
-        const value = source?.[key];
-        if (typeof value === 'number') return value;
-    }
-    return fallback;
+function parseInput(value) {
+    if (value === '' || value === null || value === undefined) return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
 }
 
-function getStatusValue(source, candidates, fallback = 'UNKNOWN') {
-    for (const key of candidates) {
-        const value = source?.[key];
-        if (value !== undefined && value !== null && value !== '') return String(value).toUpperCase();
-    }
-    return fallback;
-}
-
-function normalizeBarrierStatus(value) {
-    const raw = String(value || '').toUpperCase();
-    if (['1', 'ON', 'CLOSE', 'CLOSED', 'ENGAGED', 'ACTIVE'].includes(raw)) return 'CLOSED';
-    if (['0', 'OPEN', 'OPENED', 'RELEASED', 'OFF'].includes(raw)) return 'OPEN';
-    if (['2', 'STANDBY'].includes(raw)) return 'STANDBY';
-    return raw || 'UNKNOWN';
+function formatCalc(value, digits = 0) {
+    return value == null || !Number.isFinite(value) ? '--' : value.toFixed(digits);
 }
 
 export default function BOP() {
@@ -42,53 +29,59 @@ export default function BOP() {
     }, []);
 
     // Extract telemetry pressures and statuses
-    const annularPressure = getNumeric(rigData, ['AnnularPressure', 'ANNULAR', 'ANNULAR PRESSURE']);
-    const upperPipePressure = getNumeric(rigData, ['PipeRamUpperPress', 'PIPE RAM UPPER PRESS', 'PIPE_UPPER_PRESS', 'PipeRamPress']);
-    const lowerPipePressure = getNumeric(rigData, ['PipeRamLowerPress', 'PIPE RAM LOWER PRESS', 'PIPE_LOWER_PRESS']);
-    const blindRamPressure = getNumeric(rigData, ['BlindRamPress', 'BLIND RAM PRESS', 'BLIND_PRESS']);
-    const accumulatorPressure = getNumeric(rigData, ['AccumulatorPressure', 'AccumulatorPress', 'ACCUM PRESS', 'ACCUMULATOR']);
-    const manifoldPressure = getNumeric(rigData, ['ManifoldPressure', 'ManifoldPress', 'MANIFOLD', 'MANIFOLD PRESS']);
+    const annularPressure = readLiveNumber(rigData, ['AnnularPressure', 'ANNULAR PRESSURE']);
+    const accumulatorPressure = readLiveNumber(rigData, ['AccumulatorPressure', 'AccumulatorPress', 'AccumPressure', 'ACCUM PRESS']);
+    const manifoldPressure = readLiveNumber(rigData, ['ManifoldPressure', 'ManifoldPress', 'MANIFOLD PRESS']);
 
-    const annularStatus = normalizeBarrierStatus(getStatusValue(rigData, ['AnnularStatus', 'ANNULAR_STATUS', 'ANNULAR']));
-    const upperRamStatus = normalizeBarrierStatus(getStatusValue(rigData, ['PipeRamStatus', 'PipeRamUpperStatus', 'PIPE_RAM_UPPER_STATUS', 'PIPE_UPPER_STATUS']));
-    const lowerRamStatus = normalizeBarrierStatus(getStatusValue(rigData, ['PipeRamLowerStatus', 'PIPE_RAM_LOWER_STATUS', 'PIPE_LOWER_STATUS']));
-    const blindRamStatus = normalizeBarrierStatus(getStatusValue(rigData, ['BlindRamStatus', 'BLIND_RAM_STATUS', 'BLIND_STATUS']));
+    const annularStatus = readBarrierStatus(rigData, ['AnnularStatus', 'ANNULAR_STATUS']);
+    const upperRamStatus = readBarrierStatus(rigData, ['PipeRamStatus', 'PipeRamUpperStatus', 'PIPE_RAM_UPPER_STATUS', 'PIPE_UPPER_STATUS']);
+    const lowerRamStatus = readBarrierStatus(rigData, ['PipeRamLowerStatus', 'PIPE_RAM_LOWER_STATUS', 'PIPE_LOWER_STATUS']);
+    const blindRamStatus = readBarrierStatus(rigData, ['BlindRamStatus', 'BLIND_RAM_STATUS', 'BLIND_STATUS']);
 
-    // Form inputs for Well Control Kill Sheet
-    const [sidpp, setSidpp] = useState(500);
-    const [sicp, setSicp] = useState(750);
-    const [originalMw, setOriginalMw] = useState(10);
-    const [tvd, setTvd] = useState(10000);
-    const [scr, setScr] = useState(600);
-    const [casingShoeTvd, setCasingShoeTvd] = useState(4000);
-    const [maxLot, setMaxLot] = useState(13.5);
+    // Kill-sheet inputs stay empty until the crew enters well values.
+    const [sidpp, setSidpp] = useState('');
+    const [sicp, setSicp] = useState('');
+    const [originalMw, setOriginalMw] = useState('');
+    const [tvd, setTvd] = useState('');
+    const [scr, setScr] = useState('');
+    const [casingShoeTvd, setCasingShoeTvd] = useState('');
+    const [maxLot, setMaxLot] = useState('');
 
     // Save calculation notification banner
     const [showSaveNotification, setShowSaveNotification] = useState(false);
 
     // Calculations based on Oilfield API RP 59 math formulas
+    const sidppN = parseInput(sidpp);
+    const originalMwN = parseInput(originalMw);
+    const tvdN = parseInput(tvd);
+    const scrN = parseInput(scr);
+    const casingShoeTvdN = parseInput(casingShoeTvd);
+    const maxLotN = parseInput(maxLot);
+
     const kmw = useMemo(() => {
-        const denom = 0.052 * tvd;
-        if (denom === 0) return 0;
-        return originalMw + (sidpp / denom);
-    }, [originalMw, sidpp, tvd]);
+        if (sidppN == null || originalMwN == null || tvdN == null || tvdN === 0) return null;
+        return originalMwN + (sidppN / (0.052 * tvdN));
+    }, [originalMwN, sidppN, tvdN]);
 
     const increaseReq = useMemo(() => {
-        return Math.max(0, kmw - originalMw);
-    }, [kmw, originalMw]);
+        if (kmw == null || originalMwN == null) return null;
+        return Math.max(0, kmw - originalMwN);
+    }, [kmw, originalMwN]);
 
     const icp = useMemo(() => {
-        return scr + sidpp;
-    }, [scr, sidpp]);
+        if (scrN == null || sidppN == null) return null;
+        return scrN + sidppN;
+    }, [scrN, sidppN]);
 
     const fcp = useMemo(() => {
-        if (originalMw === 0) return 0;
-        return scr * (kmw / originalMw);
-    }, [scr, kmw, originalMw]);
+        if (scrN == null || kmw == null || originalMwN == null || originalMwN === 0) return null;
+        return scrN * (kmw / originalMwN);
+    }, [scrN, kmw, originalMwN]);
 
     const maasp = useMemo(() => {
-        return (maxLot - originalMw) * 0.052 * casingShoeTvd;
-    }, [maxLot, originalMw, casingShoeTvd]);
+        if (maxLotN == null || originalMwN == null || casingShoeTvdN == null) return null;
+        return (maxLotN - originalMwN) * 0.052 * casingShoeTvdN;
+    }, [maxLotN, originalMwN, casingShoeTvdN]);
 
     // Handle saving calculations snapshot to local storage
     const handleSave = () => {
@@ -156,23 +149,23 @@ export default function BOP() {
                                 <table>
                                     <tr>
                                         <td>Kill Mud Weight (KMW)</td>
-                                        <td class="val calc-val kmw-val">${kmw.toFixed(2)} ppg</td>
+                                        <td class="val calc-val kmw-val">${formatCalc(kmw, 2)} ppg</td>
                                     </tr>
                                     <tr>
                                         <td>Increase Requirement</td>
-                                        <td class="val" style="font-weight: bold; color: #16a34a;">+${increaseReq.toFixed(2)} ppg</td>
+                                        <td class="val" style="font-weight: bold; color: #16a34a;">${increaseReq == null ? '--' : `+${increaseReq.toFixed(2)}`} ppg</td>
                                     </tr>
                                     <tr>
                                         <td>Initial Circulating Pressure (ICP)</td>
-                                        <td class="val calc-val">${icp.toFixed(0)} psi</td>
+                                        <td class="val calc-val">${formatCalc(icp, 0)} psi</td>
                                     </tr>
                                     <tr>
                                         <td>Final Circulating Pressure (FCP)</td>
-                                        <td class="val calc-val">${fcp.toFixed(0)} psi</td>
+                                        <td class="val calc-val">${formatCalc(fcp, 0)} psi</td>
                                     </tr>
                                     <tr>
                                         <td>Max Allowable Surface Pressure (MAASP)</td>
-                                        <td class="val" style="font-weight: bold; color: #d97706; font-size: 16px;">${maasp.toFixed(0)} psi</td>
+                                        <td class="val" style="font-weight: bold; color: #d97706; font-size: 16px;">${formatCalc(maasp, 0)} psi</td>
                                     </tr>
                                 </table>
                             </div>
@@ -226,7 +219,7 @@ export default function BOP() {
                 <input
                     type="number"
                     value={value}
-                    onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => onChange(e.target.value)}
                     placeholder={placeholder}
                     className="w-full bg-transparent text-white font-black text-sm outline-none border-none p-0 focus:ring-0"
                 />
@@ -306,18 +299,21 @@ export default function BOP() {
                                     
                                     <div className="space-y-4">
                                         {[
-                                            { label: 'ANNULAR PREVENTER', isClosed: isAnnularClosed },
-                                            { label: 'PIPE RAMS', isClosed: isPipeClosed },
-                                            { label: 'BLIND RAMS', isClosed: isBlindClosed },
-                                            { label: 'SHEAR RAMS', isClosed: isShearClosed },
+                                            { label: 'ANNULAR PREVENTER', status: annularStatus, isClosed: isAnnularClosed },
+                                            { label: 'PIPE RAMS', status: upperRamStatus, isClosed: isPipeClosed },
+                                            { label: 'BLIND RAMS', status: blindRamStatus, isClosed: isBlindClosed },
+                                            { label: 'SHEAR RAMS', status: lowerRamStatus, isClosed: isShearClosed },
                                         ].map((ram, i) => (
-                                            <div key={i} className="flex items-center">
+                                            <div key={i} className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center">
                                                 <div className={`w-3.5 h-3.5 rounded-full border-2 mr-3 flex items-center justify-center transition-colors duration-300 ${ram.isClosed ? 'border-red-500 bg-red-500/10' : 'border-slate-600'}`}>
                                                     {ram.isClosed && <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />}
                                                 </div>
                                                 <span className={`text-[9px] font-black uppercase tracking-wider transition-colors duration-300 ${ram.isClosed ? 'text-red-400' : 'text-slate-400'}`}>
                                                     {ram.label}
                                                 </span>
+                                                </div>
+                                                <span className={`text-[9px] font-black uppercase ${ram.status === 'CLOSED' ? 'text-red-400' : ram.status === 'OPEN' ? 'text-emerald-400' : 'text-amber-300'}`}>{ram.status}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -326,7 +322,7 @@ export default function BOP() {
                                 {/* SYSTEM PRESSURE Box */}
                                 <div className="bg-[#0f172a]/60 border border-slate-800/60 rounded-xl p-4 flex flex-col items-start justify-center">
                                     <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">SYSTEM PRESSURE</span>
-                                    <span className="text-3xl font-black text-cyan-400 font-sans tracking-tight">{ (accumulatorPressure || 3000).toFixed(0) }</span>
+                                    <span className="text-3xl font-black text-cyan-400 font-sans tracking-tight">{ formatPressure(accumulatorPressure, 0) }</span>
                                     <span className="text-xs text-cyan-400 font-bold uppercase tracking-wider mt-1">psi</span>
                                 </div>
                             </div>
@@ -348,7 +344,7 @@ export default function BOP() {
                             </span>
                             <div className="flex items-baseline gap-2">
                                 <span className="text-4xl font-black text-white font-sans tracking-tight">
-                                    {annularPressure.toFixed(0)}
+                                    {formatPressure(annularPressure, 0)}
                                 </span>
                                 <span className="text-xs font-bold text-[#00b4d8] uppercase tracking-wider">
                                     psi
@@ -363,7 +359,7 @@ export default function BOP() {
                             </span>
                             <div className="flex items-baseline gap-2">
                                 <span className="text-4xl font-black text-white font-sans tracking-tight">
-                                    {manifoldPressure.toFixed(0)}
+                                    {formatPressure(manifoldPressure, 0)}
                                 </span>
                                 <span className="text-xs font-bold text-[#8338ec] uppercase tracking-wider">
                                     psi
@@ -378,7 +374,7 @@ export default function BOP() {
                             </span>
                             <div className="flex items-baseline gap-2">
                                 <span className="text-4xl font-black text-white font-sans tracking-tight">
-                                    {accumulatorPressure.toFixed(0)}
+                                    {formatPressure(accumulatorPressure, 0)}
                                 </span>
                                 <span className="text-xs font-bold text-[#ff006e] uppercase tracking-wider">
                                     psi
@@ -438,7 +434,7 @@ export default function BOP() {
                                                     KILL MUD WEIGHT (KMW)
                                                 </span>
                                                 <span className="text-2xl font-black text-red-500 font-sans tracking-tight">
-                                                    {kmw.toFixed(2)} <span className="text-xs font-bold text-red-500/80">ppg</span>
+                                                    {formatCalc(kmw, 2)} <span className="text-xs font-bold text-red-500/80">ppg</span>
                                                 </span>
                                             </div>
                                             <div className="text-right">
@@ -446,7 +442,7 @@ export default function BOP() {
                                                     Increase Requirement
                                                 </span>
                                                 <span className="text-xs font-black text-slate-300">
-                                                    +{increaseReq.toFixed(2)} ppg
+                                                    {increaseReq == null ? '--' : `+${increaseReq.toFixed(2)} ppg`}
                                                 </span>
                                             </div>
                                         </div>
@@ -459,7 +455,7 @@ export default function BOP() {
                                                     ICP (Initial Circ. Press)
                                                 </span>
                                                 <span className="text-xl font-black text-cyan-400 font-sans tracking-tight">
-                                                    {icp.toFixed(0)} <span className="text-[10px] font-bold text-cyan-400/80">psi</span>
+                                                    {formatCalc(icp, 0)} <span className="text-[10px] font-bold text-cyan-400/80">psi</span>
                                                 </span>
                                             </div>
 
@@ -469,7 +465,7 @@ export default function BOP() {
                                                     FCP (Final Circ. Press)
                                                 </span>
                                                 <span className="text-xl font-black text-cyan-400 font-sans tracking-tight">
-                                                    {fcp.toFixed(0)} <span className="text-[10px] font-bold text-cyan-400/80">psi</span>
+                                                    {formatCalc(fcp, 0)} <span className="text-[10px] font-bold text-cyan-400/80">psi</span>
                                                 </span>
                                             </div>
                                         </div>
@@ -480,7 +476,7 @@ export default function BOP() {
                                                 MAASP (Max Allowable Annular Surface Pressure)
                                             </span>
                                             <span className="text-xl font-black text-yellow-500 font-sans tracking-tight">
-                                                {maasp.toFixed(0)} <span className="text-[10px] font-bold text-yellow-500/80">psi</span>
+                                                {formatCalc(maasp, 0)} <span className="text-[10px] font-bold text-yellow-500/80">psi</span>
                                             </span>
                                             <span className="block text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider mt-1">
                                                 DO NOT EXCEED during kill operation

@@ -23,7 +23,7 @@ import { getRigHistory } from '../api';
 import { useRealtimeData } from '../hooks/useRealtimeData';
 import BOP from './BOP';
 
-const STORAGE_KEY = 'operation_page_state_v2';
+const STORAGE_KEY = 'operation_page_state_v3';
 
 const RANGE_OPTIONS = [
     { id: '-1m', label: '1m' },
@@ -56,7 +56,7 @@ const FIELD_ALIASES = {
 const shellCard = 'rounded-2xl border border-white/10 bg-[#253248] shadow-[0_18px_40px_rgba(0,0,0,0.22)]';
 const statCard = 'rounded-2xl border border-white/10 bg-[#334257] shadow-[0_10px_24px_rgba(0,0,0,0.16)]';
 
-function getFieldValue(source, candidates, fallback = 0) {
+function getFieldValue(source, candidates, fallback = null) {
     for (const key of candidates) {
         const value = source?.[key];
         if (value !== undefined && value !== null && value !== '') {
@@ -67,13 +67,14 @@ function getFieldValue(source, candidates, fallback = 0) {
     return fallback;
 }
 
-function getDaqValue(source, aliasKey, fallback = 0) {
+function getDaqValue(source, aliasKey, fallback = null) {
     return getFieldValue(source, FIELD_ALIASES[aliasKey] || [aliasKey], fallback);
 }
 
 function formatValue(value, digits = 1) {
+    if (value === '' || value === null || value === undefined) return '--';
     const numeric = Number(value);
-    return Number.isFinite(numeric) ? numeric.toFixed(digits) : '0.0';
+    return Number.isFinite(numeric) ? numeric.toFixed(digits) : '--';
 }
 
 function formatShortTime(value) {
@@ -257,27 +258,29 @@ function FishingOperation({ live, history, range, onRangeChange, onRefresh, sett
     const flowIn = getDaqValue(live, 'flowIn');
 
     const s = settings || {};
-    const stringWeight = Number(s.stringWeight) || 0;
-    const tensileLimit = Number(s.tensileLimit) || 0;
-    const fishTop = Number(s.fishTop) || 0;
-    const upJars = Number(s.upJars) || 0;
-    const downJars = Number(s.downJars) || 0;
+    const stringWeight = s.stringWeight === '' || s.stringWeight == null ? null : Number(s.stringWeight);
+    const tensileLimit = s.tensileLimit === '' || s.tensileLimit == null ? null : Number(s.tensileLimit);
+    const fishTop = s.fishTop === '' || s.fishTop == null ? null : Number(s.fishTop);
+    const upJars = s.upJars === '' || s.upJars == null ? null : Number(s.upJars);
+    const downJars = s.downJars === '' || s.downJars == null ? null : Number(s.downJars);
 
-    const overpull = Math.max(actualHookLoad - stringWeight, 0);
-    const tensileUtilized = tensileLimit > 0 ? (overpull / tensileLimit) * 100 : 0;
-    const distanceToFish = Math.max(fishTop - bitDepth, 0);
+    const overpull = actualHookLoad == null || stringWeight == null ? null : Math.max(actualHookLoad - stringWeight, 0);
+    const tensileUtilized = tensileLimit > 0 && overpull != null ? (overpull / tensileLimit) * 100 : null;
+    const distanceToFish = fishTop == null || bitDepth == null ? null : Math.max(fishTop - bitDepth, 0);
     const trendData = useMemo(() => {
         return history.map((row) => {
             const hookLoadValue = getDaqValue(row, 'hookLoad');
             const depthValue = getDaqValue(row, 'bitDepth', getDaqValue(row, 'holeDepth'));
+            const rpmValue = getDaqValue(row, 'rpm');
+            const pumpValue = getDaqValue(row, 'standpipePressure', getDaqValue(row, 'pumpPressure'));
             return {
                 time: row.time,
                 label: formatShortTime(row.time),
-                hookload: Number(hookLoadValue.toFixed(2)),
-                depth: Number(depthValue.toFixed(2)),
-                overpull: Number(Math.max(hookLoadValue - stringWeight, 0).toFixed(2)),
-                rpm: Number(getDaqValue(row, 'rpm').toFixed(2)),
-                pump: Number(getDaqValue(row, 'standpipePressure', getDaqValue(row, 'pumpPressure')).toFixed(2)),
+                hookload: hookLoadValue == null ? null : Number(hookLoadValue.toFixed(2)),
+                depth: depthValue == null ? null : Number(depthValue.toFixed(2)),
+                overpull: hookLoadValue == null || stringWeight == null ? null : Number(Math.max(hookLoadValue - stringWeight, 0).toFixed(2)),
+                rpm: rpmValue == null ? null : Number(rpmValue.toFixed(2)),
+                pump: pumpValue == null ? null : Number(pumpValue.toFixed(2)),
             };
         });
     }, [history, stringWeight]);
@@ -315,10 +318,10 @@ function FishingOperation({ live, history, range, onRangeChange, onRefresh, sett
                 />
                 <MetricCard
                     title="Calculated Overpull"
-                    value={overpull.toFixed(2)}
+                    value={formatValue(overpull, 2)}
                     unit="tons"
                     tone="text-red-400"
-                    subtitle={`Tensile Limit Utilized ${tensileUtilized.toFixed(2)}%`}
+                    subtitle={`Tensile Limit Utilized ${formatValue(tensileUtilized, 2)}%`}
                     danger
                 />
                 <div className={`${shellCard} p-4`}>
@@ -415,15 +418,15 @@ function FishingOperation({ live, history, range, onRangeChange, onRefresh, sett
                         <SmallMetric title="Weight On Bit" value={formatValue(wob)} unit="t" color="text-indigo-300" subtitle="Mill / wash-over" />
                     </div>
                     <div className="mt-4">
-                        <InlineValueCard title="Distance to Fish" value={distanceToFish.toFixed(2)} unit="m" />
+                        <InlineValueCard title="Distance to Fish" value={formatValue(distanceToFish, 2)} unit="m" />
                     </div>
                 </div>
 
                 <div>
                     <div className="mb-4 text-[16px] font-black uppercase tracking-[0.08em] text-white/80">Jarring Ops</div>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <SmallMetric title="Up Jars" value={String(upJars)} color="text-sky-400" subtitle="UP JARS" />
-                        <SmallMetric title="Down Jars" value={String(downJars)} color="text-amber-300" subtitle="DOWN JARS" />
+                        <SmallMetric title="Up Jars" value={formatValue(upJars, 0)} color="text-sky-400" subtitle="UP JARS" />
+                        <SmallMetric title="Down Jars" value={formatValue(downJars, 0)} color="text-amber-300" subtitle="DOWN JARS" />
                     </div>
                 </div>
 
@@ -460,12 +463,12 @@ export default function Operation() {
             activeTab: 'bop',
             range: '-12h',
             fishingSettings: {
-                stringWeight: '210',
-                tensileLimit: '500',
-                fishTop: '5150',
-                safetyFactor: '25',
-                upJars: '12',
-                downJars: '5',
+                stringWeight: '',
+                tensileLimit: '',
+                fishTop: '',
+                safetyFactor: '',
+                upJars: '',
+                downJars: '',
             },
         };
 
@@ -514,10 +517,10 @@ export default function Operation() {
         }));
 
     return (
-        <div className="min-h-full bg-[#141c31] px-3 py-4 text-white">
+        <div className="min-h-full bg-[#141c31] px-3 py-4 pb-24 text-white">
             <div className="mx-auto max-w-[1880px]">
                 <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-white/10">
-                    <OperationTab icon={ShieldAlert} label="WELL CONTROL/FISHING" active={pageState.activeTab === 'bop'} onClick={() => setActiveTab('bop')} />
+                    <OperationTab icon={ShieldAlert} label="Well Control" active={pageState.activeTab === 'bop'} onClick={() => setActiveTab('bop')} />
                     <OperationTab icon={Anchor} label="Fishing Operation" active={pageState.activeTab === 'fishing'} onClick={() => setActiveTab('fishing')} />
                 </div>
 

@@ -11,6 +11,7 @@ import ParameterSettingsModal, { getAlarmColorClass } from '../components/Parame
 import NumericKeypad from '../components/NumericKeypad';
 import { convertUnitValue, DisplayUnitMenu, getUnitFamily, readDisplayUnitPreferences, saveDisplayUnitPreference } from '../components/displayUnits';
 import { canAccessCalibration, getStoredRole, isViewer } from '../auth';
+import { formatPressure, readBarrierStatus, readLiveNumber } from '../bopStatus';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 
@@ -239,7 +240,7 @@ export default function DrillingTwin() {
         { id: 'keyParams', i: 'keyParams', type: 'StatusGrid', title: 'KEY PARAMETERS', x: 8, y: 4, w: 4, h: 2, minW: 2, minH: 2, 
           params: [
               { label: 'ROT.RPM', key: 'RPM', color: 'cyan', icon: 'Activity', unit: '' },
-              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'A' },
+              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'kNm' },
               { label: 'Air Pressure', key: 'rap', color: 'cyan', icon: 'Zap', unit: 'psi' },
               { label: 'TLP TORQUE', key: 'Pipe Torque', color: 'amber', icon: 'Settings', unit: 'ft-lbf', defaultMax: 5000 },
               { label: 'BLOCK HEIGHT', key: 'BlockPosition', fallbackKey: 'BLOCK_HEIGHT', color: 'cyan', unit: 'm', defaultMax: 50 },
@@ -1188,12 +1189,12 @@ export default function DrillingTwin() {
                 );
             case 'BOPStatus':
                 const rams = [
-                    { label: 'PIPE', status: '???', color: 'bg-slate-700' },
-                    { label: 'BLIND', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNLR', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNULAR', val: 0, unit: 'PSI', color: 'text-cyan-400' },
-                    { label: 'ACCUM', val: 0, unit: 'PSI', color: 'text-cyan-400' },
-                    { label: 'MANIFOLD', val: 0, unit: 'PSI', color: 'text-cyan-400' }
+                    { label: 'PIPE', status: readBarrierStatus(data, ['PipeRamStatus', 'PipeRamUpperStatus', 'PIPE_RAM_UPPER_STATUS']) },
+                    { label: 'BLIND', status: readBarrierStatus(data, ['BlindRamStatus', 'BLIND_RAM_STATUS', 'BLIND_STATUS']) },
+                    { label: 'ANNLR', status: readBarrierStatus(data, ['AnnularStatus', 'ANNULAR_STATUS']) },
+                    { label: 'ANNULAR', val: readLiveNumber(data, ['AnnularPressure', 'ANNULAR PRESSURE']), unit: 'PSI', color: 'text-cyan-400' },
+                    { label: 'ACCUM', val: readLiveNumber(data, ['AccumPressure', 'AccumulatorPressure', 'AccumulatorPress']), unit: 'PSI', color: 'text-cyan-400' },
+                    { label: 'MANIFOLD', val: readLiveNumber(data, ['ManifoldPressure', 'ManifoldPress']), unit: 'PSI', color: 'text-cyan-400' }
                 ];
 
                 return (
@@ -1202,15 +1203,16 @@ export default function DrillingTwin() {
                         const sourceUnit = r.unit?.toLowerCase();
                         const unitKey = `BOP_${r.label}`;
                         const displayUnit = sourceUnit ? selectedUnit(unitKey, sourceUnit) : '';
-                        const displayValue = sourceUnit ? valueInUnit(unitKey, r.val, sourceUnit) : r.val;
+                        const displayValue = sourceUnit && r.val != null ? valueInUnit(unitKey, r.val, sourceUnit) : r.val;
+                        const statusTone = r.status === 'CLOSED' ? 'text-red-400' : r.status === 'OPEN' ? 'text-emerald-400' : 'text-amber-300';
                         return <div key={i} className="bg-white/[0.03] border border-white/5 rounded-xl p-1 flex flex-col items-center justify-center relative">
                                 {sourceUnit && activeUnitMenu === unitKey && <DisplayUnitMenu sourceUnit={sourceUnit} value={displayUnit} onChange={unit => updateDisplayUnit(unitKey, unit)} onClose={() => setActiveUnitMenu(null)} />}
                                 <span className="text-[9px] text-gray-500 font-black uppercase mb-0.5">{r.label}</span>
                                 {r.status ? (
-                                    <span className="text-lg leading-none font-black text-white/90">{r.status}</span>
+                                    <span className={`text-sm leading-none font-black ${statusTone}`}>{r.status}</span>
                                 ) : (
                                     <div className="flex items-baseline gap-1">
-                                        <span className={`text-xl leading-none font-black font-sans tabular-nums ${r.color}`}>{formatReading(displayValue, 1)}</span>
+                                        <span className={`text-xl leading-none font-black font-sans tabular-nums ${r.color}`}>{formatPressure(displayValue, 1)}</span>
                                         <button type="button" onClick={() => setActiveUnitMenu(unitKey)} className="text-[8px] text-cyan-300 font-black uppercase">{displayUnit}</button>
                                     </div>
                                 )}
