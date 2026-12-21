@@ -290,6 +290,10 @@ class TimescaleWrapper:
             "  WHERE time >= :start AND time <= :stop" + device_clause + field_clause +
             ") s WHERE s.v IS NOT NULL GROUP BY bucket, s.key ORDER BY bucket"
         )
+        from services.sample_store import envelope_rows as sample_envelope
+        sampled = sample_envelope(start, stop, measurement, fields, bucket, device_name)
+        if sampled is not None:
+            return sampled
         with engine.connect() as connection:
             records = connection.execute(statement, params).mappings().all()
         out = {}
@@ -324,6 +328,10 @@ class TimescaleWrapper:
             "WHERE time >= :start AND time <= :stop" + device_clause + field_clause +
             " GROUP BY bucket, item.key ORDER BY bucket"
         )
+        from services.sample_store import bucket_rows as sample_buckets
+        sampled = sample_buckets(start, stop, measurement, fields, device_name, bucket, DISCRETE_FIELDS)
+        if sampled is not None:
+            return sampled
         with engine.connect() as connection:
             records = connection.execute(statement, params).mappings().all()
         merged = {}

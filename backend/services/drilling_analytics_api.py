@@ -840,8 +840,11 @@ def read_fields(a: float, b: float, fields: List[str], bucket: int):
         cols += [f"avg({num}) AS a{i}", f"count({num}) AS n{i}", f"min({num}) AS l{i}", f"max({num}) AS h{i}"]
     sql = ("SELECT date_bin(CAST(:bucket AS interval), time, TIMESTAMPTZ '1970-01-01') AS b, count(*) AS n, count(*) FILTER (WHERE time > :future) AS fut, "
            + ", ".join(cols) + " FROM telemetry.modbus WHERE time >= :start AND time <= :stop AND fields ?| CAST(:keys AS text[]) GROUP BY b ORDER BY b")
-    with engine.connect() as conn:
-        recs = conn.execute(text(sql), params).mappings().all()
+    from services.sample_store import field_records
+    recs = field_records(params["start"], params["stop"], fields, bucket, params["future"])
+    if recs is None:
+        with engine.connect() as conn:
+            recs = conn.execute(text(sql), params).mappings().all()
     total = fut = 0
     times = []
     for r in recs:
@@ -1703,8 +1706,11 @@ def read_rows(start: float, stop: float, fields_by_key: Dict[str, List[str]], ma
     else:
         sql = ("SELECT time AS b, " + ", ".join(cols) +
                " FROM telemetry.modbus WHERE time >= :start AND time <= :stop AND fields ?| CAST(:keys AS text[]) ORDER BY time")
-    with engine.connect() as conn:
-        records = conn.execute(text(sql), params).mappings().all()
+    from services.sample_store import analytics_records
+    records = analytics_records(params["start"], params["stop"], all_fields, discrete_fields, bucket)
+    if records is None:
+        with engine.connect() as conn:
+            records = conn.execute(text(sql), params).mappings().all()
     merged: Dict[float, Dict[str, Any]] = {}
     counts_by_t: Dict[float, Dict[str, int]] = {}
     for rec in records:

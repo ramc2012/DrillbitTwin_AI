@@ -164,6 +164,8 @@ def ensure_timescale_schema(require_extension=None):
                     f"SELECT create_hypertable('telemetry.{measurement}', "
                     "'time', if_not_exists => TRUE, migrate_data => TRUE)"
                 ))
+    from services.sample_store import ensure_sample_store
+    ensure_sample_store()
     return extension_ready
 
 def get_db():
