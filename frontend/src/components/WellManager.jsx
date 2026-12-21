@@ -35,8 +35,12 @@ export default function WellManager({ role }) {
     
     const getVal = (k) => {
         const val = data?.[k];
-        return (typeof val === 'number') ? val : null;
+        if (typeof val === 'number') return val;
+        const last = data?._quality?.[k]?.last_value;
+        return (typeof last === 'number') ? last : null;
     };
+    const depthStale = Boolean(data?._stale) || data?._quality?.Depth?.quality === 'STALE';
+    const bitStale = Boolean(data?._stale) || data?._quality?.BitDepth?.quality === 'STALE';
 
     // Activity = Rig Analytics operation classifier (same as the Drilling Overview crown plate), not the DAQ-10
     // activity register. Refreshed every 30 s; "Unknown" when the classifier has no recent data.
@@ -230,10 +234,10 @@ export default function WellManager({ role }) {
                 )}
 
                 <HdrPill icon={Gauge} label="Activity" value={rigActivity} color={activityHex} grow={1.15} />
-                <HdrPill icon={ArrowDownCircle} label="Hole depth" value={depth == null ? '--' : depth.toFixed(2)} unit="m" color="#22d3ee"
-                         onClick={!isViewerRole ? handleTrigger : undefined} title={!isViewerRole ? 'Click to set depth' : 'Hole Depth (read-only)'} />
-                <HdrPill icon={MapPin} label="Bit position" value={bitDepth == null ? '--' : bitDepth.toFixed(2)} unit="m" color="#60a5fa"
-                         onClick={!isViewerRole ? handleTrigger : undefined} title={!isViewerRole ? 'Click to set depth' : 'Bit Position (read-only)'} />
+                <HdrPill icon={ArrowDownCircle} label={depthStale ? 'Hole depth · stale' : 'Hole depth'} value={depth == null ? '--' : depth.toFixed(2)} unit="m" color="#22d3ee"
+                         onClick={!isViewerRole ? handleTrigger : undefined} title={depthStale ? 'Last recorded hole depth. The feed is stale.' : (!isViewerRole ? 'Click to set depth' : 'Hole Depth (read-only)')} />
+                <HdrPill icon={MapPin} label={bitStale ? 'Bit position · stale' : 'Bit position'} value={bitDepth == null ? '--' : bitDepth.toFixed(2)} unit="m" color="#60a5fa"
+                         onClick={!isViewerRole ? handleTrigger : undefined} title={bitStale ? 'Last recorded bit depth. The feed is stale.' : (!isViewerRole ? 'Click to set depth' : 'Bit Position (read-only)')} />
                 <HdrPill icon={Layers} label="Active well" color="#34d399" valueId="activewellid"
                          value={activeWell ? activeWell.name : 'NO WELL LOADED'}
                          onClick={isViewerRole ? undefined : () => setIsWellModalOpen(true)}
@@ -266,6 +270,7 @@ export default function WellManager({ role }) {
             <button
                 onClick={() => setIsCentralMessageOpen(true)}
                 className="central-fab fixed bottom-3 right-3 z-[110] inline-flex items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500 px-3 py-1.5 text-[11px] font-black uppercase tracking-[0.12em] text-[#041726] shadow-[0_8px_20px_rgba(34,211,238,0.25)] transition hover:translate-y-[-1px] hover:bg-cyan-400"
+                style={{ bottom: 14 }}
                 title="Open Central Message Centre"
             >
                 <MessageSquare size={20} strokeWidth={2.4} />

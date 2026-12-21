@@ -19,3 +19,4 @@ frontend/dist/
 *.pyc
 native/bin/
 native/historian/target/
+native/api/api

@@ -3443,6 +3443,8 @@ const numericOrZero = (value) => {
 
 const numericOrNull = (value) => {
 
+    if (value == null || value === '') return null;
+
     const n = Number(value);
 
     return Number.isFinite(n) ? n : null;
@@ -4566,7 +4568,7 @@ function ReadoutsConfig({ value, onChange, channels, surface, border, text, subT
 
 
 
-function ReadoutTile({ id, value, surface, border, text, subText, accent, valueColor, valueSize = '1.45rem', minWidth = 118, showCategory = true }) {
+function ReadoutTile({ id, value, surface, border, text, subText, accent, valueColor, valueSize = '1.45rem', minWidth = 118, showCategory = true, stale = false }) {
 
     // The category line is blank for raw DAQ channels - don't reserve a row for nothing.
     const category = showCategory ? channelCategory(id) : '';
@@ -4626,6 +4628,12 @@ function ReadoutTile({ id, value, surface, border, text, subText, accent, valueC
                 </Typography>
 
                 <Typography sx={{ color: subText, fontSize: '0.72rem', fontWeight: 700 }}>{channelUnit(id)}</Typography>
+
+                {stale && value != null && (
+
+                    <Typography sx={{ color: '#f59e0b', fontSize: '0.62rem', fontWeight: 800, letterSpacing: 0.4 }}>STALE</Typography>
+
+                )}
 
             </Box>
 
@@ -5593,6 +5601,54 @@ function DepthAxisChart({
                     <line key={`h${i}`} x1={0} x2={w} y1={f * h} y2={f * h} stroke={gridColor} strokeWidth={0.5} />
 
                 ))}
+
+                {/* time mode: hole depth and bit depth against the same clock as the strips */}
+
+                {indexMode !== 'depth' && samples.length > 1 && (() => {
+
+                    const depths = samples.flatMap(sample => [sample.depth, sample.bitDepth]).filter(value => Number.isFinite(value) && value > 0);
+
+                    if (depths.length < 2) return null;
+
+                    const low = Math.min(...depths);
+
+                    const high = Math.max(...depths);
+
+                    const depthSpan = high - low || 1;
+
+                    const pathFor = (pick) => {
+                        let drawing = false;
+                        return samples.map((sample) => {
+                            const depth = pick(sample);
+                            if (!Number.isFinite(depth) || depth <= 0 || !Number.isFinite(sample.timestamp)) {
+                                drawing = false;
+                                return null;
+                            }
+                            const x = 8 + ((depth - low) / depthSpan) * Math.max(8, w - 16);
+                            const y = ((sample.timestamp - d0) / span) * h;
+                            const command = drawing ? 'L' : 'M';
+                            drawing = true;
+                            return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
+                        }).filter(Boolean).join(' ');
+                    };
+
+                    const hole = pathFor(sample => sample.depth);
+
+                    const bit = pathFor(sample => sample.bitDepth ?? sample.values?.['drilling.bit_depth'] ?? sample.values?.BitDepth);
+
+                    return (
+
+                        <>
+
+                            {hole && <path d={hole} fill="none" stroke="#22d3ee" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />}
+
+                            {bit && <path d={bit} fill="none" stroke="#fbbf24" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
+
+                        </>
+
+                    );
+
+                })()}
 
                 {/* thin hole-depth guide trace (depth mode) */}
 
@@ -7534,9 +7590,9 @@ export function EdrView({
 
         const values = {};
 
-        historyChannels.forEach(id => { values[id] = 0; });
+        historyChannels.forEach(id => { values[id] = null; });
 
-        return { timestamp, depth: 0, values };
+        return { timestamp, depth: null, bitDepth: null, values };
 
     }, [historyChannels]);
 
@@ -7579,6 +7635,7 @@ export function EdrView({
             timestamp,
 
             depth: numericOrNull(rawDepth),
+            bitDepth: numericOrNull(values[BIT_DEPTH_METRIC] ?? row?.BitDepth ?? row?.['drilling.bit_depth']),
             values
 
         };
@@ -7812,7 +7869,9 @@ export function EdrView({
             } else if (!measurement.startsWith('_')) {
 
                 const nextValue = numericOrNull(block);
+                const lastValue = numericOrNull(payload?._quality?.[measurement]?.last_value);
                 if (nextValue != null) values[measurement] = nextValue;
+                else if (lastValue != null) values[measurement] = lastValue;
             }
 
         });
@@ -7824,7 +7883,8 @@ export function EdrView({
         applyDepthAliases(values);
 
         const depth = numericOrNull(values[DEPTH_INDEX_METRIC] ?? values['drilling.bit_depth'] ?? values.Depth ?? values.BitDepth);
-        if (!payload?._stale) {
+        // Stale payloads still carry the last recorded sample. The readout labels it stale.
+        if (Object.keys(values).length) {
             setLiveValues(values);
         }
         if (!customRange && Number.isFinite(ts)) {
@@ -8175,7 +8235,11 @@ export function EdrView({
 
     const liveLatestValues = useMemo(() => {
         if (isStaleData) {
-            // No reading is NOT a reading of zero. fmtValue renders null as a dash.
+            // Keep the last recorded sample on screen. A missing sample stays blank;
+            // a stale sample is labeled stale by the readout, never shown as live.
+            if (samples.length) return samples[samples.length - 1].values || {};
+            // The selected window can be empty while the last recorded sample is still known.
+            if (Object.keys(liveValues).length) return liveValues;
             const blanks = {};
             historyChannels.forEach(id => { blanks[id] = null; });
             return blanks;
@@ -8184,7 +8248,7 @@ export function EdrView({
         // Prefer the latest PLC response. The chart data may represent a
         // selected historical range and must not make the top band flicker.
         return Object.keys(liveValues).length ? liveValues : latestValues;
-    }, [historyChannels, isStaleData, latestValues, liveValues]);
+    }, [historyChannels, isStaleData, latestValues, liveValues, samples]);
 
 
 
@@ -8497,7 +8561,7 @@ export function EdrView({
 
     return (
 
-        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: text }}>
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: text, pb: '52px' }}>
 
             {/* Toolbar */}
 
@@ -8792,7 +8856,7 @@ export function EdrView({
 
                         <Radio size={13} color={isStaleData ? '#f59e0b' : '#22c55e'} />
                         <Typography sx={{ color: isStaleData ? '#f59e0b' : '#22c55e', fontSize: '0.72rem', fontWeight: 900, letterSpacing: 0.5 }}>
-                            {isStaleData ? 'PLC DISCONNECTED · STALE DATA' : 'LIVE'}
+                            {isStaleData ? (samples.length ? 'PLC DISCONNECTED · STALE DATA' : 'NO SAMPLES IN THIS WINDOW · LAST RECORDED READINGS') : 'LIVE'}
                         </Typography>
                     </Box>
 
@@ -8873,6 +8937,8 @@ export function EdrView({
                                 id={id}
 
                                 value={liveLatestValues?.[id]}
+
+                                stale={isStaleData}
 
                                 surface={panelBg}
 
