@@ -294,6 +294,15 @@ def start_services():
     mqttconf.write_text(f'listener {PORTS["mqtt"]} 127.0.0.1\nallow_anonymous true\npersistence true\npersistence_location {mqttdata.as_posix()}/\nlog_dest stdout\n', encoding='utf-8')
     spawn('mqtt', [ROOT / 'runtime/mosquitto/mosquitto.exe', '-c', mqttconf])
     command([sys.executable, '-c', 'from services.telegraf_sync import sync_telegraf_config; sync_telegraf_config()'], cwd=backend)
+    native_bin = ROOT / 'native' / 'bin'
+    historian = native_bin / ('historian.exe' if os.name == 'nt' else 'historian')
+    analyticsd = native_bin / ('analyticsd.exe' if os.name == 'nt' else 'analyticsd')
+    if historian.exists() and analyticsd.exists():
+        spawn('historian', [historian])
+        wait_http('http://127.0.0.1:18011/health')
+        spawn('analyticsd', [analyticsd])
+        wait_http('http://127.0.0.1:18010/health')
+        os.environ['ANALYTICS_GO_URL'] = 'http://127.0.0.1:18010'
     spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
     wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
     spawn('telegraf', collector_args())
@@ -344,7 +353,7 @@ def start_local_ai():
 def shutdown_services():
     global READY
     READY = False
-    for name in ('cameras', 'ai', 'web', 'telegraf', 'backend', 'mqtt', 'legacy-influx', 'postgres'):
+    for name in ('cameras', 'ai', 'web', 'telegraf', 'backend', 'analyticsd', 'historian', 'mqtt', 'legacy-influx', 'postgres'):
         try:
             if name == 'web' and name in CHILDREN and CHILDREN[name].poll() is None:
                 command([ROOT / 'runtime/nginx/nginx.exe', '-s', 'quit'], cwd=ROOT / 'runtime/nginx', timeout=10)

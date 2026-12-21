@@ -17,3 +17,5 @@ frontend/dist/
 *.zip
 *.whl
 *.pyc
+native/bin/
+native/historian/target/

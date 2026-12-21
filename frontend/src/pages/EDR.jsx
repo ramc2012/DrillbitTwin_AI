@@ -7656,7 +7656,7 @@ export function EdrView({
                 // pixels, so a long custom range arrives display-ready instead of being thinned in the browser
                 params.set('points', '1500');
 
-                res = await axios.get(`/api/rig/history-range?${params.toString()}`);
+                res = await axios.get(`/api/rig/history-range?${params.toString()}`, { timeout: 60000 });
 
             } else {
 
@@ -7665,8 +7665,10 @@ export function EdrView({
                 params.set('range', timeRange);
 
                 params.set('metrics', historyChannels.join(','));
+                // Same display budget as a custom range: the server returns what the strip can draw.
+                params.set('points', '1500');
 
-                res = await axios.get(`/api/rig/history?${params.toString()}`);
+                res = await axios.get(`/api/rig/history?${params.toString()}`, { timeout: 60000 });
 
             }
 
@@ -7728,7 +7730,8 @@ export function EdrView({
                     const params = new URLSearchParams();
                     params.set('range', option.range);
                     params.set('metrics', cacheChannels);
-                    const res = await axios.get(`/api/rig/history?${params.toString()}`);
+                    params.set('points', '1500');
+                    const res = await axios.get(`/api/rig/history?${params.toString()}`, { timeout: 60000 });
                     if (cancelled || runId !== historyPrefetchRunRef.current) return;
 
                     const points = (Array.isArray(res.data) ? res.data : [])

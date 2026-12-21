@@ -6,7 +6,7 @@ import copy
 import time
 from datetime import datetime, timezone
 import threading
-from fastapi import FastAPI, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from db_models import User, ModbusDevice, ModbusRegister
@@ -411,8 +411,29 @@ def _points_arg(points):
     return min(n, MAX_HISTORY_POINTS) if n > 0 else 0
 
 
+def _native_historian(request: Request, path: str):
+    """Serve historian reads from the Go API when that process is up. Python remains the fallback."""
+    base = os.getenv("ANALYTICS_GO_URL", "").rstrip("/")
+    if not base:
+        return None
+    import requests
+    try:
+        reply = requests.get(
+            base + path,
+            params=list(request.query_params.multi_items()),
+            headers={"Authorization": request.headers.get("authorization", "")},
+            timeout=60,
+        )
+    except requests.RequestException:
+        return None
+    if reply.status_code >= 500:
+        return None
+    return JSONResponse(reply.json(), status_code=reply.status_code)
+
+
 @rig_router.get("/history")
 def get_history(
+    request: Request,
     range: str = "-5m",
     metrics: str = Query("", max_length=4000),
     points: int = 0,
@@ -420,6 +441,9 @@ def get_history(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user)
 ):
+    native = _native_historian(request, "/rig/history")
+    if native is not None:
+        return native
     from services.timescale import TimescaleWrapper
     influx = TimescaleWrapper()
     selected_metrics = parse_metric_filter(metrics)
@@ -454,6 +478,7 @@ def get_history(
 
 @rig_router.get("/history-range")
 def get_history_range(
+    request: Request,
     start: str = "",
     stop: str = "",
     metrics: str = Query("", max_length=4000),
@@ -462,6 +487,9 @@ def get_history_range(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user)
 ):
+    native = _native_historian(request, "/rig/history-range")
+    if native is not None:
+        return native
     from services.timescale import TimescaleWrapper
     influx = TimescaleWrapper()
     if not start or not stop:
@@ -498,6 +526,7 @@ def get_history_range(
 
 @rig_router.get("/series")
 def get_series(
+    request: Request,
     range: str = "-1h",
     start: str = "",
     stop: str = "",
@@ -506,6 +535,9 @@ def get_series(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
+    native = _native_historian(request, "/rig/series")
+    if native is not None:
+        return native
     """Display-ready chart series: the server decides the resolution, the browser only draws.
 
     For every requested field it returns at most `points` samples, the unit, and where data is missing. When a window
