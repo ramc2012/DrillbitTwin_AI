@@ -45,9 +45,18 @@ export function availableTelemetry(source, now = serverNow()) {
     if (!source) return null;
     const next = { ...source, _quality: { ...(source._quality || {}) } };
     for (const [key, value] of Object.entries(source)) {
-        if (key.startsWith('_') || key.endsWith('_UNIT') || key === 'time' || typeof value === 'object') continue;
+        if (key.startsWith('_') || key.endsWith('_UNIT') || key === 'time' || (value != null && typeof value === 'object')) continue;
         const quality = fieldQuality(source, key, now);
-        if (quality !== 'LIVE') next[key] = null;
+        if (quality !== 'LIVE') {
+            const last = numeric(source._quality?.[key]?.last_value);
+            const unit = source._quality?.[key]?.last_value_unit;
+            if (quality === 'STALE' && last != null) {
+                // Last recorded sample, still marked stale by the caller. Not a live reading.
+                next[key] = unit === 'ft/hr' ? Math.round(last * 0.3048 * 100) / 100 : last;
+            } else {
+                next[key] = null;
+            }
+        }
         if (next._quality[key]) next._quality[key] = { ...next._quality[key], quality };
     }
     return next;

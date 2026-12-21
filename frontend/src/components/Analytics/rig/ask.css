@@ -1,6 +1,7 @@
 .ask-fab { position: fixed; right: 18px; bottom: 104px; z-index: 900; display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 20px;
   background: #0f4c8a; color: #e2ecf7; border: 1px solid #2f86d6; font-size: 13px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .ask-fab:hover { background: #1460ad; }
+body.twin-active .ask-fab { bottom: 64px; }
 .ask-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 950; background: #071a30; border-left: 1px solid #1e6fb5;
   display: flex; flex-direction: column; color: #e2ecf7; font-size: 12.5px; box-shadow: -6px 0 18px rgba(0,0,0,.5); }
 .ask-panel > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid #1e4b7a; font-size: 14px; }

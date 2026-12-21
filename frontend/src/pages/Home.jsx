@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, BarChart3, FileText, Gauge, LogOut, Settings, Settings2, Truck, Wrench, Zap } from 'lucide-react';
 import api, { getPreference } from '../api';
 import { useRealtimeData } from '../hooks/useRealtimeData';
+import { formatReading } from '../telemetry';
 import { operationState } from './drillingOverviewModel';
 import { cardsFor } from '../homeNavigation';
 import ongcLogo from '../assets/ongc_logo.png';
@@ -60,7 +61,7 @@ export default function Home({ role, onLogout }) {
                 <section className="home-rig" aria-label="Rig information">
                     <div className="home-rig-brand"><span className="home-ongc"><img src={ongcLogo} alt="ONGC" /></span>
                         <span className="home-brand-copy"><strong>Drillbit Twin</strong><small>Rig Operations Portal</small></span></div>
-                    <img className="home-rig-photo" src="/home/rig.png" alt="Drilling rig at dusk" />
+                    <img className="home-rig-photo" src="/home/rig.png" alt="Drilling rig at dusk" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
                     <div className="home-rig-title">{identity}</div>
                     <dl className="home-rig-status">
                         <div><dt>Current well</dt><dd>{well?.name || '—'}</dd></div>
@@ -68,6 +69,21 @@ export default function Home({ role, onLogout }) {
                         <div><dt>Data connection</dt><dd><i className={`home-status-dot home-${connectionStatus}`} />{dataConnection}</dd></div>
                         <div><dt>Last received</dt><dd>{lastReceived}</dd></div>
                     </dl>
+                    <div className="home-last-readings" aria-label="Last recorded rig readings">
+                        <div className="home-last-readings-title">{connectionStatus === 'connected' ? 'Live readings' : 'Last recorded readings'}</div>
+                        <dl>
+                            {[
+                                ['Hole depth', data?.Depth ?? data?.DEPTH, 'm', 2],
+                                ['Bit depth', data?.BitDepth ?? data?.BITDEPTH, 'm', 2],
+                                ['WOB', data?.WeightOnBit ?? data?.WOB, 't', 1],
+                                ['ROP', data?.ROP, 'm/hr', 2],
+                                ['SPP', data?.StandpipePressure ?? data?.STP_PRS, 'psi', 0],
+                                ['Hookload', data?.HookLoad ?? data?.WOH, 't', 1],
+                            ].map(([label, value, unit, digits]) => (
+                                <div key={label}><dt>{label}</dt><dd>{formatReading(value, digits)}<small>{unit}</small></dd></div>
+                            ))}
+                        </dl>
+                    </div>
                     <div className="home-rig-actions"><Link to="/login" className="home-logout" onClick={onLogout}><LogOut size={18} aria-hidden="true" /> Log out</Link></div>
                 </section>
                 <nav className={`home-cards ${cards.length === 7 ? 'home-cards-seven' : ''}`} aria-label="Application modules">
@@ -80,10 +96,10 @@ export default function Home({ role, onLogout }) {
                                     ? <Settings className="home-settings-art" strokeWidth={1.5} />
                                     : card.id === 'equipment' ? <div className="home-equipment-pictures">
                                         {equipmentArtwork.map(([label, asset]) => <div key={asset}>
-                                            <img src={`/home/equipment-${asset}-reference.png`} alt="" loading="lazy"/>
+                                            <img src={`/home/equipment-${asset}-reference.png`} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none'; }} />
                                             <span>{label}</span>
                                         </div>)}
-                                    </div> : <img src={`/home/${homeArtwork[card.id] || card.image}.png`} alt="" loading={card.id === 'drilling' || card.id === 'energy' ? 'eager' : 'lazy'} />}
+                                    </div> : <img src={`/home/${homeArtwork[card.id] || card.image}.png`} alt="" loading={card.id === 'drilling' || card.id === 'energy' ? 'eager' : 'lazy'} onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
                             </div>
                             {card.id === 'specialized' && <div className="home-specialized-labels" aria-hidden="true">
                                 <span>Cementing Services</span><span>Wireline Logging</span>

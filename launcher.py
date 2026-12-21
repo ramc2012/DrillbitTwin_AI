@@ -128,16 +128,28 @@ def restart_backend():
     """Reload only the backend (API + analytics) after an update. The collector (Telegraf), the database and the web
     server keep running, so PLC values keep being recorded; pages show 'API not reachable' for a few seconds."""
     log('Backend restart requested (update installed). Collector, database and web server keep running.')
+    stop_child('api')
     stop_child('backend')
     backend = ROOT / 'backend'
+    api = ROOT / 'native' / 'bin' / ('api.exe' if os.name == 'nt' else 'api')
     for attempt in (1, 2):
-        spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+        if api.exists():
+            os.environ['DRILLBIT_API_PORT'] = '18012'
+            spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+            wait_http('http://127.0.0.1:18012/health')
+            os.environ['PYTHON_API_URL'] = 'http://127.0.0.1:18012'
+            os.environ['FIELD_REGISTRY_PATH'] = str(ROOT / 'native' / 'api' / 'field_registry.json')
+            os.environ['API_PORT'] = str(PORTS['backend'])
+            spawn('api', [api])
+        else:
+            spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
         try:
             wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
             log('Backend restarted with the updated files.')
             return
         except Exception as exc:
             log(f'Backend did not answer after the restart (attempt {attempt}): {exc}')
+            stop_child('api')
             stop_child('backend')
     raise RuntimeError('Backend did not start after the update. Check logs/backend.log')
 
@@ -303,7 +315,17 @@ def start_services():
         spawn('analyticsd', [analyticsd])
         wait_http('http://127.0.0.1:18010/health')
         os.environ['ANALYTICS_GO_URL'] = 'http://127.0.0.1:18010'
-    spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+    api = native_bin / ('api.exe' if os.name == 'nt' else 'api')
+    if api.exists():
+        os.environ['DRILLBIT_API_PORT'] = '18012'
+        spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+        wait_http('http://127.0.0.1:18012/health')
+        os.environ['PYTHON_API_URL'] = 'http://127.0.0.1:18012'
+        os.environ['FIELD_REGISTRY_PATH'] = str(ROOT / 'native' / 'api' / 'field_registry.json')
+        os.environ['API_PORT'] = str(PORTS['backend'])
+        spawn('api', [api])
+    else:
+        spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
     wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
     spawn('telegraf', collector_args())
     nginx = ROOT / 'runtime/nginx'
@@ -353,7 +375,7 @@ def start_local_ai():
 def shutdown_services():
     global READY
     READY = False
-    for name in ('cameras', 'ai', 'web', 'telegraf', 'backend', 'analyticsd', 'historian', 'mqtt', 'legacy-influx', 'postgres'):
+    for name in ('cameras', 'ai', 'web', 'telegraf', 'api', 'backend', 'analyticsd', 'historian', 'mqtt', 'legacy-influx', 'postgres'):
         try:
             if name == 'web' and name in CHILDREN and CHILDREN[name].poll() is None:
                 command([ROOT / 'runtime/nginx/nginx.exe', '-s', 'quit'], cwd=ROOT / 'runtime/nginx', timeout=10)

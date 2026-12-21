@@ -21,4 +21,4 @@ if os.environ.get('DRILLBIT_TEST_NO_PLC') == '1':
     for agent in (main.sync_agent, main.etp_agent, main.central_message_agent):
         agent.start = lambda: None
 
-uvicorn.run(main.app, host='127.0.0.1', port=18000)
+uvicorn.run(main.app, host='127.0.0.1', port=int(os.environ.get('DRILLBIT_API_PORT', '18000')))

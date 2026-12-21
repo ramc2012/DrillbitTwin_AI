@@ -240,7 +240,7 @@ export default function DrillingTwin() {
         { id: 'keyParams', i: 'keyParams', type: 'StatusGrid', title: 'KEY PARAMETERS', x: 8, y: 4, w: 4, h: 2, minW: 2, minH: 2, 
           params: [
               { label: 'ROT.RPM', key: 'RPM', color: 'cyan', icon: 'Activity', unit: '' },
-              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'A' },
+              { label: 'ROT.TORQUE', key: 'Torque', color: 'amber', icon: 'Settings', unit: 'kNm' },
               { label: 'Air Pressure', key: 'rap', color: 'cyan', icon: 'Zap', unit: 'psi' },
               { label: 'TLP TORQUE', key: 'Pipe Torque', color: 'amber', icon: 'Settings', unit: 'ft-lbf', defaultMax: 5000 },
               { label: 'BLOCK HEIGHT', key: 'BlockPosition', fallbackKey: 'BLOCK_HEIGHT', color: 'cyan', unit: 'm', defaultMax: 50 },
@@ -317,6 +317,11 @@ export default function DrillingTwin() {
             return nextWidgets;
         });
     };
+
+    useEffect(() => {
+        document.body.classList.add('twin-active');
+        return () => document.body.classList.remove('twin-active');
+    }, []);
 
     useEffect(() => {
         const fetch = async () => {
@@ -758,7 +763,7 @@ export default function DrillingTwin() {
                     const slips = slipsState(rawSlip);
                     const isSlipIn = slips.code === 'SLIP_IN';
                     const isSlipOut = slips.code === 'SLIP_OUT';
-                    const showStatus = slips.label.toUpperCase();
+                    const showStatus = `${slips.label.toUpperCase()}${data._stale && rawSlip != null ? ' · STALE' : ''}`;
                     const toneClass = isSlipIn
                         ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
                         : isSlipOut
@@ -1025,12 +1030,12 @@ export default function DrillingTwin() {
                                           onClick={canConfigure ? () => setActiveConfigParam({ paramKey: spmKey, label: `PUMP ${id} SPM`, unit: 'spm', defaultMax: 120 }) : undefined}>
                                          <div className="relative">
                                              <div className={`w-2.5 h-2.5 rounded-full ${dotStyle}`}></div>
-                                             {isOn && <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping opacity-40" />}
+                                             {isOn && !data._stale && <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping opacity-40" />}
                                          </div>
                                          <div className="flex flex-col">
                                              <span className={`text-xs font-black uppercase tracking-widest ${labelStyle}`}>PUMP {id}</span>
                                              <span className={`text-sm font-black uppercase ${statusStyle}`}>
-                                                 {spm == null ? 'UNKNOWN' : isOn ? 'Active' : 'OFF'}
+                                                 {spm == null ? 'UNKNOWN' : `${isOn ? 'Active' : 'OFF'}${data._stale ? ' · stale' : ''}`}
                                              </span>
                                          </div>
                                          <div className="ml-auto flex flex-col items-end">
@@ -1155,12 +1160,12 @@ export default function DrillingTwin() {
                 );
             case 'BOPStatus':
                 const rams = [
-                    { label: 'PIPE', status: '???', color: 'bg-slate-700' },
-                    { label: 'BLIND', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNLR', status: '???', color: 'bg-slate-700' },
-                    { label: 'ANNULAR', val: 0, unit: 'PSI', color: 'text-cyan-400' },
-                    { label: 'ACCUM', val: 0, unit: 'PSI', color: 'text-cyan-400' },
-                    { label: 'MANIFOLD', val: 0, unit: 'PSI', color: 'text-cyan-400' }
+                    { label: 'PIPE', status: data.PipeRam || data.BOP_Pipe || '—', color: 'bg-slate-700' },
+                    { label: 'BLIND', status: data.BlindRam || data.BOP_Blind || '—', color: 'bg-slate-700' },
+                    { label: 'ANNLR', status: data.Annular || data.BOP_Annular || '—', color: 'bg-slate-700' },
+                    { label: 'ANNULAR', val: data.AnnularPressure ?? null, unit: 'PSI', color: 'text-cyan-400' },
+                    { label: 'ACCUM', val: data.AccumPressure ?? null, unit: 'PSI', color: 'text-cyan-400' },
+                    { label: 'MANIFOLD', val: data.ManifoldPressure ?? null, unit: 'PSI', color: 'text-cyan-400' }
                 ];
 
                 return (
@@ -1191,7 +1196,13 @@ export default function DrillingTwin() {
     };
 
     return (
-        <div className="w-full flex-1 flex flex-col relative transition-colors duration-500 overflow-hidden min-h-0" style={{ backgroundColor: bgTheme }}>
+        <div className="w-full flex-1 flex flex-col relative transition-colors duration-500 overflow-hidden min-h-0 pb-14" style={{ backgroundColor: bgTheme }}>
+
+            {data?._stale && (
+                <div className="px-3 py-1.5 border-b border-amber-500/40 bg-amber-950/70 text-amber-200 text-[11px] font-black uppercase tracking-widest">
+                    Last recorded readings · stale
+                </div>
+            )}
 
             {/* ── LIVE ALARM BAR ─────────────────────────────────────────────── */}
             {activeAlarms.length > 0 && !alarmsAck && (

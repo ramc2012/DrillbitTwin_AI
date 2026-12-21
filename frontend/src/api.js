@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { noteServerTime } from './clock';
+import { availableTelemetry } from './telemetry';
 
 const api = axios.create({
     baseURL: '/api', // Vite proxy handles redirection to http://localhost:8000
@@ -123,7 +124,8 @@ export const getRigData = async () => {
             const response = await api.get('/rig/latest', { timeout: 5000 });
             if (response.data && !response.data.error) {
                 noteServerTime(Date.parse(response.data._server_time || ''), Date.now(), true);
-                rigLast = { data: response.data, at: Date.now() }; return response.data;
+                const view = availableTelemetry(response.data) || response.data;
+                rigLast = { data: view, at: Date.now() }; return view;
             }
             return null;
         } catch {

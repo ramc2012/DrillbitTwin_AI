@@ -23,3 +23,5 @@ body.edr-active .central-fab {
 }
 body.edr-active .central-fab > svg { font-size: 16px; }
 body.edr-active .ask-fab { right: 64px; }
+body.edr-active .central-fab { bottom: 14px; right: 16px; }
+body.edr-active .edr-root { padding-bottom: 52px; }
