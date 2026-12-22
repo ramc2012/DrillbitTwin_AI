@@ -16,6 +16,7 @@ DrillbitTwin_Windows_Offline/
 ├── DrillbitTwin start.exe / .bat        Start the whole stack (run as a NORMAL user)
 ├── DrillbitTwin stop.exe  / .bat        Stop it, keep data
 ├── launcher.py                          ★ Process supervisor: starts & watches every service
+├── recovery.py                          When a stopped service is started again (used by launcher.py)
 ├── backend_bootstrap.py                 Entry point the launcher uses for the API (uvicorn)
 ├── analytics_bridge.py                  Hot-patch analytics on port 18002 without a restart
 ├── modbus_optimize.py                   Optional: fewer Modbus requests per poll (read-only)

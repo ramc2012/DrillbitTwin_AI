@@ -17,6 +17,8 @@ import time
 import urllib.request
 import webbrowser
 
+from recovery import Recovery, Responsive
+
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data'
 LOGS = ROOT / 'logs'
@@ -25,8 +27,9 @@ STOP = threading.Event()
 PORTS = {'postgres': 15432, 'mqtt': 11883, 'backend': 18000, 'web': 8081, 'control': 18091, 'live': 18005}
 URL = f"http://127.0.0.1:{PORTS['web']}"
 CHILDREN = {}
-FILES = []
 READY = False
+EARLY_STOPS = []     # services that stopped before everything was up
+RECOVERY = None      # set once everything has started; from then on a stopped service is started again
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 
@@ -84,15 +87,14 @@ def wait_http(url, seconds=90):
 
 
 def spawn(name, args, cwd=ROOT):
-    out = (LOGS / (name + '.log')).open('ab')
-    FILES.append(out)
     info = subprocess.STARTUPINFO()
     info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     info.wShowWindow = 0
-    process = subprocess.Popen([str(x) for x in args], cwd=cwd, stdout=out,
-                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                               creationflags=subprocess.CREATE_NEW_CONSOLE,
-                               startupinfo=info)
+    with (LOGS / (name + '.log')).open('ab') as out:       # the child keeps its own handle
+        process = subprocess.Popen([str(x) for x in args], cwd=cwd, stdout=out,
+                                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                   creationflags=subprocess.CREATE_NEW_CONSOLE,
+                                   startupinfo=info)
     CHILDREN[name] = process
     return process
 
@@ -129,17 +131,17 @@ def restart_backend():
     server keep running, so PLC values keep being recorded; pages show 'API not reachable' for a few seconds."""
     log('Backend restart requested (update installed). Collector, database and web server keep running.')
     stop_child('backend')
-    backend = ROOT / 'backend'
     for attempt in (1, 2):
-        spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+        start_backend()
         try:
             wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
+            RECOVERY.running('backend')
             log('Backend restarted with the updated files.')
             return
         except Exception as exc:
             log(f'Backend did not answer after the restart (attempt {attempt}): {exc}')
             stop_child('backend')
-    raise RuntimeError('Backend did not start after the update. Check logs/backend.log')
+    RECOVERY.stopped('backend', 'did not start after the update (see logs/backend.log)')
 
 
 def _import_local_ai():
@@ -154,25 +156,27 @@ def check_children():
         if process.poll() is not None:
             if name == 'cameras':
                 # Optional: snapshot cameras and the rest of the application keep running.
-                CHILDREN.pop('cameras', None)
-                log('Camera converter stopped (see logs/cameras.log). Live RTSP video unavailable; snapshot cameras still work.')
-                continue
+                log('Live RTSP video is unavailable until it is back; snapshot cameras still work.')
             if name == 'live':
                 # Optional: nginx sends screens to the backend itself.
-                CHILDREN.pop('live', None)
-                log('Live-readings gateway stopped (see logs/live.log). The backend serves live readings itself.')
-                continue
+                log('The backend serves live readings itself until it is back.')
             if name == 'ai':
                 # The local AI is optional: analytics keep running and the assistant falls back to limited mode.
-                CHILDREN.pop('ai', None)
-                log('Local AI model stopped (see logs/ai.log). Assistant continues in limited mode.')
+                log('The assistant continues in limited mode until the local model is back.')
                 try:
                     local_ai = _import_local_ai()
                     local_ai.clear_runtime(ROOT)
                 except Exception:
                     pass
+            code = process.poll()
+            CHILDREN.pop(name, None)
+            if RECOVERY is None and name in ('cameras', 'live', 'ai', 'mqtt', 'telegraf'):      # not needed for starting up
+                log(f'{name} stopped while starting (exit code {code}, see logs/{name}.log). Continuing without it.')
+                EARLY_STOPS.append(name)
                 continue
-            raise RuntimeError(f'{name} stopped unexpectedly. Check logs/{name}.log')
+            if RECOVERY is None or name not in RECOVERY.restarts:      # still starting up: tell the person at the PC
+                raise RuntimeError(f'{name} stopped unexpectedly. Check logs/{name}.log')
+            RECOVERY.stopped(name, f'stopped unexpectedly (exit code {code}, see logs/{name}.log)')
 
 
 def collector_args():
@@ -180,6 +184,95 @@ def collector_args():
     if os.environ.get('DRILLBIT_TEST_NO_PLC') == '1':
         args += ['--input-filter', 'internal']
     return args
+
+
+def start_postgres():
+    # A crash leaves postmaster.pid behind; PostgreSQL checks it and recovers from its own log. Never delete it here.
+    spawn('postgres', [ROOT / 'runtime/pgsql/bin/postgres.exe', '-D', DATA / 'postgres', '-h', '127.0.0.1', '-p', PORTS['postgres']])
+
+
+def start_mqtt():
+    spawn('mqtt', [ROOT / 'runtime/mosquitto/mosquitto.exe', '-c', DATA / 'mosquitto.conf'])
+
+
+def start_backend():
+    spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], ROOT / 'backend')
+
+
+def start_collector():
+    spawn('telegraf', collector_args())
+
+
+def start_web():
+    nginx = ROOT / 'runtime/nginx'
+    # A crashed nginx master can leave workers holding the port, and the new one could then not start.
+    if _port_busy(PORTS['web']):
+        close_processes(nginx)
+        if _port_busy(PORTS['web']):
+            raise RuntimeError(f"port {PORTS['web']} is still in use")
+    spawn('web', [nginx / 'nginx.exe'], nginx)
+
+
+def config_hash():
+    return hashlib.sha256((DATA / 'telegraf.conf').read_bytes()).digest()
+
+
+def supervise():
+    """Runs until the application is stopped. One service failing, or one step here failing, never ends the others."""
+    global RECOVERY
+    def optional(name, start):
+        def attempt():
+            start()                     # logs its own reason when it cannot
+            return name in CHILDREN
+        return attempt
+
+    RECOVERY = Recovery({'postgres': start_postgres, 'mqtt': start_mqtt, 'backend': start_backend,
+                         'telegraf': start_collector, 'web': start_web, 'live': optional('live', start_live_gateway),
+                         'cameras': optional('cameras', start_cameras), 'ai': optional('ai', start_local_ai)},
+                        log, slow=('cameras', 'ai'))
+    for name in CHILDREN:
+        RECOVERY.running(name)
+    for name in EARLY_STOPS:
+        RECOVERY.stopped(name, 'stopped while starting')
+    backend_answers = Responsive(lambda: request(f"http://127.0.0.1:{PORTS['backend']}/health"))
+    loaded = config_hash()
+
+    def restart_on_request():
+        if RESTART_BACKEND_REQUEST.exists():
+            RESTART_BACKEND_REQUEST.unlink(missing_ok=True)
+            RECOVERY.due.pop('backend', None)
+            restart_backend()
+            backend_answers.reset()
+
+    def restart_when_hung():
+        if 'backend' not in CHILDREN:
+            backend_answers.reset()
+        elif backend_answers.hung():
+            try:
+                stop_child('backend')
+            finally:
+                RECOVERY.stopped('backend', f'has not answered for {backend_answers.limit} s')
+
+    def reload_collector():
+        nonlocal loaded
+        found = config_hash()
+        if found != loaded and 'telegraf' in CHILDREN:
+            log('Modbus configuration changed. Reloading collector.')
+            loaded = found
+            RECOVERY.due['telegraf'] = 0        # started by the next step even if stopping it goes wrong
+            stop_child('telegraf')
+        loaded = found
+
+    last_error = {}
+    while not STOP.wait(2):
+        for step in (check_children, RECOVERY.run_due, restart_on_request, restart_when_hung, reload_collector):
+            try:
+                step()
+                last_error.pop(step, None)
+            except Exception as exc:
+                if last_error.get(step) != str(exc):       # the same problem every 2 s is logged once
+                    log(f'Supervisor step {step.__name__}: {exc}. Continuing.')
+                    last_error[step] = str(exc)
 
 
 def environment():
@@ -232,7 +325,7 @@ def start_services():
     else:
         conf_text += '\n' + preload + '\n'
     postgres_conf.write_text(conf_text, encoding='utf-8')
-    spawn('postgres', [pg / 'postgres.exe', '-D', pgdata, '-h', '127.0.0.1', '-p', PORTS['postgres']])
+    start_postgres()
     import psycopg2
     from psycopg2 import sql
     until = time.monotonic() + 60
@@ -297,11 +390,11 @@ def start_services():
         (DATA / 'mqtt-restored.ok').write_text('Restored once.\n')
     mqttconf = DATA / 'mosquitto.conf'
     mqttconf.write_text(f'listener {PORTS["mqtt"]} 127.0.0.1\nallow_anonymous true\npersistence true\npersistence_location {mqttdata.as_posix()}/\nlog_dest stdout\n', encoding='utf-8')
-    spawn('mqtt', [ROOT / 'runtime/mosquitto/mosquitto.exe', '-c', mqttconf])
+    start_mqtt()
     command([sys.executable, '-c', 'from services.telegraf_sync import sync_telegraf_config; sync_telegraf_config()'], cwd=backend)
-    spawn('backend', [sys.executable, ROOT / 'backend_bootstrap.py'], backend)
+    start_backend()
     wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
-    spawn('telegraf', collector_args())
+    start_collector()
     start_live_gateway()
     nginx = ROOT / 'runtime/nginx'
     (nginx / 'logs').mkdir(parents=True, exist_ok=True)
@@ -312,7 +405,7 @@ def start_services():
     conf = template.replace('@WEBROOT@', webroot).replace('@WEBPORT@', str(PORTS['web'])).replace('@APIPORT@', str(PORTS['backend'])).replace('@LIVEPORT@', str(PORTS['live']))
     (nginx / 'conf/nginx.conf').write_text(conf)
     command([nginx / 'nginx.exe', '-t'], cwd=nginx)
-    spawn('web', [nginx / 'nginx.exe'], nginx)
+    start_web()
     # Health is proxied through the same server the browser will use.
     wait_http(URL + '/api/health')
     start_local_ai()
@@ -404,12 +497,11 @@ def port_owner(port):
         return ''
 
 
-def clear_stale_processes():
-    """Close leftover processes of THIS application copy (programs under this folder's runtime\ directory, e.g. after
-    Windows signed out or a crash left them running). Other programs are never touched; this launcher and the start
-    program that called it are kept."""
+def close_processes(folder):
+    """Close leftover processes of THIS application copy: programs under `folder`, e.g. after Windows signed out or a crash
+    left them running. Other programs are never touched; this launcher and the start program that called it are kept."""
     keep = {os.getpid(), os.getppid()}
-    runtime = str(ROOT / 'runtime').lower().replace('/', '\\')
+    runtime = str(folder).lower().replace('/', '\\')
     script = ("Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | "
               "ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.ExecutablePath }")
     try:
@@ -473,7 +565,7 @@ def serve():
         busy = [f'{name} ({port})' for name, port in PORTS.items() if name != 'control' and _port_busy(port)]
         if busy:
             log('Ports still in use by a previous run: ' + ', '.join(busy) + '. Closing leftover processes of this application.')
-            clear_stale_processes()
+            close_processes(ROOT / 'runtime')
             busy = [f'{name} ({port})' for name, port in PORTS.items() if name != 'control' and _port_busy(port)]
             if busy:
                 for name, port in PORTS.items():
@@ -484,18 +576,7 @@ def serve():
         start_services()
         READY = True
         log('Ready: ' + URL)
-        config_hash = hashlib.sha256((DATA / 'telegraf.conf').read_bytes()).digest()
-        while not STOP.wait(2):
-            check_children()
-            if RESTART_BACKEND_REQUEST.exists():
-                RESTART_BACKEND_REQUEST.unlink(missing_ok=True)
-                restart_backend()
-            new_hash = hashlib.sha256((DATA / 'telegraf.conf').read_bytes()).digest()
-            if new_hash != config_hash and 'telegraf' in CHILDREN:
-                log('Modbus configuration changed. Reloading collector.')
-                stop_child('telegraf')
-                spawn('telegraf', collector_args())
-                config_hash = new_hash
+        supervise()
     finally:
         shutdown_services()
         server.shutdown()
