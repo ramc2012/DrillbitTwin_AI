@@ -343,12 +343,12 @@ func collectorConfig(devices []M, fill int) string {
 	return c.String()
 }
 
-// replaceFile never leaves a half-written file behind for the collector to read.
+// replaceFile leaves either the old or the new file, never half of one, whatever happens meanwhile.
 func replaceFile(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	out, err := os.CreateTemp(filepath.Dir(path), "collector-*.tmp")
+	out, err := os.CreateTemp(filepath.Dir(path), "new-*.tmp")
 	if err != nil {
 		return err
 	}

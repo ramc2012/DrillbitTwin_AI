@@ -308,6 +308,9 @@ def environment():
     })
     # The generator run-time ledger has exactly one keeper.
     os.environ['GENERATOR_LEDGER'] = 'server' if go_server() else 'backend'
+    # So has the upload to the central server; both programs use the same stored files.
+    os.environ['CENTRAL_SYNC'] = 'server' if go_server() else 'backend'
+    os.environ['EDGE_DATA'] = str(ROOT / 'backend/data')
     return values
 
 

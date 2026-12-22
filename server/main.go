@@ -37,6 +37,7 @@ type app struct {
 	plant       plantJob
 	camerasWork *cameraWork
 	pages       pageCache
+	uplink      *uplink    // nil while the Python backend does the upload
 	collecting  sync.Mutex // one writer of the collector's configuration at a time
 }
 
@@ -85,6 +86,7 @@ func newApp(db *pgxpool.Pool, secret, backend string) *app {
 	a.commands()
 	a.cameras()
 	a.analyticsRoutes()
+	a.uplinkRoutes()
 	return a
 }
 
@@ -234,6 +236,19 @@ func main() {
 	if os.Getenv("SERVER_JOBS") != "off" { // off only while comparing with Python, which then keeps the ledger
 		go a.keepLedger(ctx)
 	}
+	uploading := make(chan struct{})
+	go func() {
+		defer close(uploading)
+		if a.uplink != nil {
+			a.keepUplink(ctx)
+		}
+	}()
+	defer func() { // the last readings are stored before the program ends
+		select {
+		case <-uploading:
+		case <-time.After(3 * time.Second):
+		}
+	}()
 	defer a.engine.close()
 	go func() {
 		<-ctx.Done()

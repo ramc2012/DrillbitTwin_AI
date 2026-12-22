@@ -187,7 +187,8 @@ async def startup_event():
         initialize_edge_agents(db)
     finally:
         db.close()
-    sync_agent.start()
+    if os.getenv('CENTRAL_SYNC') != 'server':  # else the Go server uploads
+        sync_agent.start()
     etp_agent.start()
     central_message_agent.start()
     analytics_engine.start()

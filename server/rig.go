@@ -364,11 +364,16 @@ func (a *app) broadcast(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if a.live.hub.screens() == 0 {
+		upload := a.uplink != nil && a.uplink.wanted()
+		if a.live.hub.screens() == 0 && !upload {
 			continue
 		}
 		work, done := context.WithTimeout(ctx, 5*time.Second)
 		row, err := a.current(work)
+		var well M
+		if err == nil && upload {
+			well, err = a.activeWell(work)
+		}
 		done()
 		if err != nil {
 			if err.Error() != last && ctx.Err() == nil {
@@ -382,7 +387,11 @@ func (a *app) broadcast(ctx context.Context) {
 			row["StandpipePressure"] = v
 		}
 		convert(row)
-		row["_type"], row["_broadcast_time"] = "realtime_data", localStamp()
+		row["_type"] = "realtime_data"
+		if upload && len(qualities(row)) > 0 {
+			a.uplink.add(row, well, time.Now())
+		}
+		row["_broadcast_time"] = localStamp()
 		if text, err := toJSON(clean(row)); err == nil {
 			a.live.hub.publish(text)
 		}

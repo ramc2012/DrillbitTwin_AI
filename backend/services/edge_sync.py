@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -89,7 +90,10 @@ def _require_secure_url(url: str, secure_scheme: str, label: str) -> None:
 
 
 def initialize_edge_agents(db: Session) -> None:
-    sync_agent.update_config(_load_pref_json(db, SYNC_CONFIG_KEY, DEFAULT_SYNC_CONFIG))
+    if os.getenv("CENTRAL_SYNC") == "server":    # the Go server stores and uploads; two uploaders would send everything twice
+        sync_agent.config["enabled"] = False
+    else:
+        sync_agent.update_config(_load_pref_json(db, SYNC_CONFIG_KEY, DEFAULT_SYNC_CONFIG))
     etp_agent.update_config(_load_pref_json(db, ETP_CONFIG_KEY, DEFAULT_ETP_CONFIG))
 
 
@@ -179,7 +183,7 @@ def update_sync_config(payload: SyncConfigPayload, db: Session = Depends(get_db)
     return {
         "success": True,
         "config": {
-            **next_config,
+            **{key: value for key, value in next_config.items() if key != "deviceToken"},
             "deviceTokenSet": bool(next_config.get("deviceToken")),
             **ca_status(),
         },
