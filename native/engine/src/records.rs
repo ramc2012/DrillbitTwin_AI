@@ -1,7 +1,7 @@
 //! What people entered about the well: mud checks, bit and BHA, surveys, casing, rig equipment.
 
-use crate::py::{number, r, words, Opt};
-use serde_json::{json, Value};
+use crate::py::{g, num, number, r, say, words, Config, Opt};
+use serde_json::{json, Map, Value};
 
 pub const NONE: &Value = &Value::Null;
 
@@ -202,4 +202,88 @@ pub fn planned_shoe(programme: &Value, limit: f64, keep: impl Fn(&Value) -> bool
         }
     }
     best
+}
+
+const METRICS: [(&str, &str); 9] = [
+    ("connection_s", "Connection (slips-to-slips / bottom-to-bottom)"),
+    ("pre_connection_s", "Pre-connection (off bottom → in slips)"),
+    ("post_connection_s", "Post-connection (out of slips → on bottom)"),
+    ("w2w_s", "Weight-to-weight (off bottom → back on bottom)"),
+    ("stand_time_s", "Stand time (connection end → next connection start)"),
+    ("trip_in_mph", "Trip-in rate (net)"),
+    ("trip_out_mph", "Trip-out rate (net)"),
+    ("trip_in_stand_s", "Trip-in stand cycle"),
+    ("trip_out_stand_s", "Trip-out stand cycle"),
+];
+
+struct Benchmark {
+    metric: &'static str,
+    label: &'static str,
+    hole: String,
+    size: Opt,
+    value: f64,
+    source: String,
+}
+
+/// Approved benchmarks in effect at `t`; the latest for each metric, hole type and size counts.
+fn benchmarks(records: &[Value], t: f64) -> Vec<Benchmark> {
+    let mut out: Vec<Benchmark> = Vec::new();
+    for rec in active(records, "benchmark", Some(t)) {
+        let p = &rec["payload"];
+        let (Some((metric, label)), Some(value)) = (METRICS.iter().find(|m| p["metric"] == m.0), number(&p["value"])) else { continue };
+        if p["approval"] != "approved" {
+            continue;
+        }
+        let hole = Some(words(&p["hole"], 20)).filter(|h| !h.is_empty()).unwrap_or("any".into());
+        let new = Benchmark { metric, label, hole, size: number(&p["hole_size_in"]), value, source: if words(&p["source"], 9).is_empty() { "no source".into() } else { say(p.get("source"), "") } };
+        match out.iter_mut().find(|b| b.metric == new.metric && b.hole == new.hole && b.size == new.size) {
+            Some(old) => *old = new,
+            None => out.push(new),
+        }
+    }
+    out
+}
+
+/// The benchmark that fits best without a known hole size: the one for this hole type, else the general one.
+fn pick<'a>(list: &'a [Benchmark], metric: &str, scope: Option<&str>) -> Option<&'a Benchmark> {
+    let fit = |b: &&Benchmark| b.metric == metric && b.size.is_none() && (b.hole == "any" || Some(b.hole.as_str()) == scope);
+    list.iter().filter(fit).reduce(|a, b| if a.hole == "any" && b.hole != "any" { b } else { a })
+}
+
+/// Approved benchmark records replace the single targets of the settings; also notes the deepest installed shoe.
+pub fn targets(mut cfg: Config, records: &[Value], t: f64) -> Config {
+    let list = benchmarks(records, t);
+    let (mut sources, mut values) = (Map::new(), Map::new());
+    let named = |b: &Benchmark| format!("benchmark record ({}, {})", b.label, b.source);
+    if let Some(b) = pick(&list, "connection_s", None).or_else(|| pick(&list, "w2w_s", None)) {
+        cfg.set("connection_target_min", b.value / 60.0);
+        sources.insert("connection_target_min".into(), named(b).into());
+    }
+    for way in ["in", "out"] {
+        let (metric, key) = (format!("trip_{way}_mph"), format!("trip_rate_target_{way}_mph"));
+        if let Some(b) = pick(&list, &metric, None) {
+            cfg.set(&key, b.value);
+            sources.insert(key.clone(), format!("benchmark record ({})", b.source).into());
+        }
+        let of = |scope: &str| pick(&list, &metric, Some(scope)).filter(|b| b.hole == scope).map(|b| b.value);
+        if let Some((cased, open)) = of("cased").zip(of("open")) {
+            let both = cfg.0.entry("_trip_bm").or_insert_with(|| json!({}));
+            both[way] = json!({"cased": cased, "open": open});
+            sources.insert(key.clone(), format!("benchmark records (cased {} / open {} m/hr, split at the installed shoe)", g(cased), g(open)).into());
+            cfg.0.entry(key).or_insert(Value::Null);
+        }
+    }
+    for metric in ["pre_connection_s", "post_connection_s", "w2w_s", "stand_time_s", "trip_in_stand_s", "trip_out_stand_s"] {
+        if let Some(b) = pick(&list, metric, None) {
+            values.insert(metric.into(), num(b.value));
+            sources.insert(metric.into(), named(b).into());
+        }
+    }
+    cfg.0.insert("_bm".into(), values.into());
+    cfg.0.insert("_benchmark_sources".into(), sources.into());
+    let shoes = active(records, "casing", Some(t)).into_iter().filter(|c| matches!(words(&c["payload"]["status"], 20).as_str(), "" | "installed")).filter_map(shoe);
+    if let Some(deepest) = crate::py::max(shoes.filter(|s| *s != 0.0)) {
+        cfg.set("_shoe_md", deepest);
+    }
+    cfg
 }

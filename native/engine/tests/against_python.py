@@ -16,7 +16,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "backend"))
-from services import demo_source, drilling_analytics as da, drillstring, programme_schema, wellbore  # noqa: E402
+from services import demo_source, drilling_analytics as da, drillstring, programme_schema, well_mgmt, wellbore  # noqa: E402
 
 KEYS = list(da.SIGNALS)
 T0 = 1_760_000_000.0
@@ -216,6 +216,19 @@ def one(job):
     empty = {"rows": columns([]), "start": T0, "stop": T0 + 600, "config": da.merged_config(), "configured": [], "sample_s": None}
     a = {k: v for k, v in da.analyse([], T0, T0 + 600, da.merged_config()).items() if k[0] != "_"}
     checks.append(("no readings", differences(json.loads(json.dumps(a)), {k: v for k, v in engine.call("drilling", empty).items() if k in a})))
+
+    def benchmark(t, **p):
+        return {"kind": "benchmark", "event_time": t, "md": None, "payload": {"approval": "approved", **p}}
+    own = [benchmark(1, metric="w2w_s", value=600, source="A"), benchmark(2, metric="connection_s", value=500, hole="open"), benchmark(3, metric="trip_in_mph", value="400", source="B"),
+           benchmark(4, metric="trip_in_mph", value=300, hole="cased"), benchmark(5, metric="trip_in_mph", value=200.5, hole="open", source=""), benchmark(6, metric="stand_time_s", value=1, approval="draft"),
+           benchmark(7, metric="w2w_s", value=660, source="C"), benchmark(8, metric="pre_connection_s", value=90, hole_size_in=8.5), benchmark(9e9, metric="w2w_s", value=1)]
+    for i, recs in enumerate([[], own, *(r[0] for r in record_sets())]):
+        cfg = da.merged_config({})
+        want = well_mgmt.apply_benchmarks(cfg, well_mgmt.benchmarks_at(recs, T0))
+        shoes = [c["shoe_md"] for c in well_mgmt.casing_strings(recs, T0)["installed"] if c["shoe_md"]]
+        if shoes:
+            want["_shoe_md"] = max(shoes)
+        checks.append((f"targets {i}", differences(json.loads(json.dumps(want)), engine.call("targets", {"config": cfg, "records": recs, "t": T0}))))
     return checks, {}
 
 

@@ -45,6 +45,10 @@ pub fn call(name: &str, v: Value) -> Result<Value, String> {
     match name {
         "echo" => Ok(v),
         "config" => Ok(config::merged(&v).0.into()),
+        "targets" => {
+            let cfg = Config(v["config"].as_object().cloned().ok_or("no settings")?);
+            Ok(records::targets(cfg, records::list(&v["records"]), number(&v["t"]).ok_or("no time")?).0.into())
+        }
         "current" => Ok(analysis::current_only(input(&v)?)),
         "drilling" => drilling(&v),
         "rheology" => Ok(records::rheology(&v).map_or(json!({"available": false}), |r| r.describe())),
