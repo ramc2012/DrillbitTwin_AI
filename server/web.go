@@ -311,6 +311,7 @@ func put(value any, target reflect.Value, where []any, problems *[]M) {
 	}
 	if target.Kind() == reflect.Pointer {
 		if value == nil {
+			target.SetZero()
 			return
 		}
 		fresh := reflect.New(target.Type().Elem())

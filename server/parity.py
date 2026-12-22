@@ -358,6 +358,93 @@ def messages():
     as_each(steps)
 
 
+def conf(name):
+    text = open(os.environ[name], encoding="utf-8").read()
+    return (200, [line.rstrip() for line in text.splitlines() if line.strip()], None)
+
+
+@group
+def devices():
+    """PY_CONF and GO_CONF: where each writes the collector's configuration (TELEGRAF_CONF_PATH)."""
+    both("GET", "/modbus-config/", token=T.viewer)
+    both("GET", "/modbus-config/")
+    both("GET", "/modbus-config/status", token=T.viewer)
+
+    def steps(do):
+        written = lambda: conf("PY_CONF" if do("GET", "/health")[2] == "uvicorn" and not go(do) else "GO_CONF")
+        ids = []
+        for kind in ("engine", "catpowerpack", "dgb", "mudpump", "bop", "twinstop", "other"):
+            new = do("POST", "/modbus-config/", {"name": f'P {kind}', "device_type": kind, "ip_address": "192.0.2.99", "port": 1502}, T.admin)
+            ids.append(new[1]["id"])
+            yield f"add {kind}", (new[0], {**new[1], "registers": [{**r, "device_id": 0} for r in new[1]["registers"]]}, new[2])
+        yield "file with all", written()
+        yield "no slot left", do("POST", "/modbus-config/", {"name": "five", "device_type": "catpowerpack"}, T.admin)
+        yield "no name", do("POST", "/modbus-config/", {}, T.admin)
+        yield "operator", do("POST", "/modbus-config/", {"name": "x"}, T.operator)
+        cat, engine = ids[1], ids[0]
+        plain = lambda a: (a[0], {**a[1], "registers": len(a[1]["registers"])} if "registers" in a[1] else a[1], a[2])
+        yield "slot taken", do("PUT", f"/modbus-config/{cat}", {"generator_slot": "gs1"}, T.admin)
+        yield "slot wrong", do("PUT", f"/modbus-config/{cat}", {"generator_slot": "gs7"}, T.admin)
+        yield "change", plain(do("PUT", f"/modbus-config/{cat}", {"name": "New name", "poll_interval": "2s", "timeout": "3s"}, T.admin))
+        yield "other type", plain(do("PUT", f"/modbus-config/{cat}", {"device_type": "engine"}, T.admin))
+        yield "toggle", plain(do("PUT", f"/modbus-config/{ids[3]}/toggle", None, T.admin))
+        yield "serial", plain(do("PUT", f"/modbus-config/{ids[6]}", {"protocol": "rtu"}, T.admin))
+        yield "toggle none", do("PUT", "/modbus-config/0/toggle", None, T.admin)
+        bulk = do("PUT", f"/modbus-config/{engine}/registers/bulk", [{"field_name": "A b", "address": 5, "scale": 1e-7}, {"field_name": "B", "register_type": "input", "function_code": 4, "data_type": "INT16"},
+                  {"field_name": "C", "register_type": "coil", "function_code": None, "address": 9}, {"field_name": "D", "data_type": "FLOAT64", "byte_order": "XX", "scale": 0}], T.admin)
+        yield "registers", (bulk[0], [{**r, "device_id": 0} for r in bulk[1]], bulk[2])
+        yield "bad registers", do("PUT", f"/modbus-config/{engine}/registers/bulk", [{"address": 5}], T.admin)
+        yield "file after changes", written()
+        for i in ids:
+            yield "delete", do("DELETE", f"/modbus-config/{i}", None, T.admin)
+        yield "delete again", do("DELETE", f"/modbus-config/{ids[0]}", None, T.admin)
+        yield "file at the end", written()
+    as_each(steps)
+
+
+def go(do):
+    return do("GET", "/modbus-config/", None, T.viewer)[2] != "uvicorn"
+
+
+@group
+def commands():
+    """Needs PLC_WRITES_ENABLED=1 and MANAGER_PIN=2468 in both, and PLC=port,port of two stand-in PLCs. Never a real one."""
+    both("GET", "/modbus/write-status", token=T.viewer)
+    pin = {"X-Safety-PIN": "2468"}
+    ports = dict(zip((PY, GO), os.environ["PLC"].split(",")))
+
+    def steps(do):
+        port = int(ports[GO if go(do) else PY])
+        made = do("POST", "/modbus-config/", {"name": "P plc", "device_type": "other", "ip_address": "127.0.0.1", "port": port, "slave_id": 7}, T.admin)[1]["id"]
+        do("PUT", f"/modbus-config/{made}/registers/bulk", [{"field_name": "ok", "address": 5, "min_value": 0, "max_value": 100, "scale": 0.5, "offset": 1, "unit": "m"},
+           {"field_name": "ok2", "address": 6, "min_value": 0, "max_value": 100}, {"field_name": "open", "address": 8}, {"field_name": "c", "address": 3, "register_type": "coil"},
+           {"field_name": "bad", "address": 901, "min_value": 0, "max_value": 100}], T.admin)
+        for path, body in (("write-register", {"address": 5, "value": 198}), ("write-register", {"address": 5, "value": 199}), ("write-register", {"address": 5, "value": 70000}),
+                           ("write-register", {"address": 7, "value": 1}), ("write-register", {"address": 8, "value": 1}), ("write-registers-bulk", {"address": 5, "values": [10, 20]}),
+                           ("write-registers-bulk", {"address": 5, "values": [10, 20, 30]}), ("write-registers-bulk", {"address": 5, "values": []}), ("write-float", {"address": 5, "value": 12.34}),
+                           ("write-float", {"address": 5, "value": -9.5}), ("write-float", {"address": 5, "value": 1e39}), ("write-coil", {"address": 3, "value": True}),
+                           ("write-coil", {"address": 3, "value": False}), ("write-coil", {"address": 5, "value": True})):
+            yield f"{path} {body}", do("POST", f"/modbus/{path}", {"device_id": made, **body}, T.operator, headers=pin)
+        body = {"device_id": made, "address": 5, "value": 1}
+        yield "refused by the PLC", (do("POST", "/modbus/write-register", {"device_id": made, "address": 901, "value": 1}, T.operator, headers=pin)[0], None, None)
+        yield "viewer", do("POST", "/modbus/write-register", body, T.viewer, headers=pin)
+        yield "no PIN", do("POST", "/modbus/write-register", body, T.operator)
+        yield "no sign-in", do("POST", "/modbus/write-register", body, None, headers=pin)
+        yield "no device", do("POST", "/modbus/write-register", {**body, "device_id": 0}, T.operator, headers=pin)
+        pack = [d for d in do("GET", "/modbus-config/", None, T.viewer)[1] if d["device_type"] == "catpowerpack"][0]["id"]
+        yield "generator", do("POST", "/modbus/write-register", {**body, "device_id": pack}, T.admin, headers=pin)
+        for on in (True, True, False):
+            yield f"hooter {on}", do("POST", "/modbus/twinstop/hooter-sync", {"active": on}, T.operator)
+        do("PUT", f"/modbus-config/{made}", {"port": 1}, T.admin)
+        yield "PLC off", (do("POST", "/modbus/write-register", body, T.operator, headers=pin)[0], None, None)
+        for _ in range(5):
+            last = do("POST", "/modbus/write-register", body, T.operator, headers={"X-Safety-PIN": "0"})
+        yield "wrong PIN", last
+        yield "locked", do("POST", "/modbus/write-register", body, T.operator, headers=pin)
+        do("DELETE", f"/modbus-config/{made}", None, T.admin)
+    as_each(steps)
+
+
 if __name__ == "__main__":
     sign_in()
     for name in sys.argv[3:] or GROUPS:

@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,17 +24,18 @@ import (
 )
 
 type app struct {
-	db     *pgxpool.Pool
-	secret []byte
-	mux    *http.ServeMux
-	live   *gateway
-	python *httputil.ReverseProxy
-	origin string // the Python backend's address
-	env    string
-	store  *store
-	engine *engine
-	latest latestCache
-	plant  plantJob
+	db         *pgxpool.Pool
+	secret     []byte
+	mux        *http.ServeMux
+	live       *gateway
+	python     *httputil.ReverseProxy
+	origin     string // the Python backend's address
+	env        string
+	store      *store
+	engine     *engine
+	latest     latestCache
+	plant      plantJob
+	collecting sync.Mutex // one writer of the collector's configuration at a time
 }
 
 func setting(name, fallback string) string {
@@ -77,6 +79,8 @@ func newApp(db *pgxpool.Pool, secret, backend string) *app {
 	a.skid()
 	a.pumps()
 	a.messages()
+	a.deviceRoutes()
+	a.commands()
 	return a
 }
 
