@@ -8,10 +8,10 @@ def _row(row):
 
 
 def _validate_ranges(rows, start, end, planned_td, label):
-    ordered = sorted(rows, key=lambda row: float(row[start]))
+    ordered = sorted(rows, key=lambda row: float(getattr(row, start)))
     previous = None
     for row in ordered:
-        low, high = float(row[start]), float(row[end])
+        low, high = float(getattr(row, start)), float(getattr(row, end))
         if low >= high:
             raise HTTPException(422, detail=f"{label}: depth from must be less than depth to")
         if high > planned_td:
