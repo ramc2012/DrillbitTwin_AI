@@ -4,7 +4,7 @@ Source of the DrillBit Twin rig-monitoring application as installed on the E-140
 
 * `backend/` – FastAPI backend (TimescaleDB/PostgreSQL), Modbus read-only acquisition, Rig Analytics API,
   Ask DrillBit Twin (`services/assistant*.py`, local model only, read-only tools, PDF/CSV reports).
-* `frontend/` – React/Vite dashboard (`npm ci && npx vite build`), served by nginx from `frontend/dist`.
+* `frontend/` – React/Vite dashboard (`npm ci && npm run build`), served by nginx from `frontend/dist`.
 * `launcher.py`, `DrillbitTwin start/stop.bat`, `local_ai.py` – Windows launcher, optional local AI (llama.cpp on 127.0.0.1).
 * `Claude outputs/DrillbitTwin_LocalAI_Bundle_v1.0.0/` – offline installer for the local AI (scripts and manifest only).
 

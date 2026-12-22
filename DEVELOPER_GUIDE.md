@@ -43,24 +43,25 @@ DrillbitTwin_Windows_Offline/
 │   ├── data/                            Edge-sync buffer and sync state
 │   └── requirements.txt                 Python dependencies (already installed in runtime/)
 │
-├── frontend/                            ── React 18 + Vite + MUI ──
+├── frontend/                            ── React 18 + TypeScript + Vite + MUI ──
 │   ├── src/
-│   │   ├── main.jsx / App.jsx           Bootstrap + all routes and the role-based menu
-│   │   ├── api.js                       ★ Axios client, token handling, shared /rig/latest poll
-│   │   ├── liveSocket.js                One shared /ws/realtime WebSocket per browser tab
-│   │   ├── telemetry.js                 Field quality (LIVE/STALE/MISSING), activity & slips codes
-│   │   ├── clock.js                     Rig-server clock offset (freshness judged on rig time)
-│   │   ├── auth.js, demoMode.js         Session helpers, demo/live switch
-│   │   ├── hooks/useRealtimeData.js     ★ Single poller + socket merge, per-field freshness
+│   │   ├── main.tsx / App.tsx           Bootstrap + all routes and the role-based menu
+│   │   ├── api.ts                       ★ Axios client, token handling, shared /rig/latest poll
+│   │   ├── liveSocket.ts                One shared /ws/realtime WebSocket per browser tab
+│   │   ├── telemetry.ts                 Field quality (LIVE/STALE/MISSING), activity & slips codes
+│   │   ├── clock.ts                     Rig-server clock offset (freshness judged on rig time)
+│   │   ├── auth.ts, demoMode.ts         Session helpers, demo/live switch
+│   │   ├── hooks/useRealtimeData.ts     ★ Single poller + socket merge, per-field freshness
 │   │   ├── pages/                       One file per screen (see §4)
 │   │   ├── components/
 │   │   │   ├── Analytics/               Rig Analytics shell, widgets, theme
-│   │   │   │   └── rig/                 ★ The analytics screens: rigApi.js, RigShell, RigConfig,
+│   │   │   │   └── rig/                 ★ The analytics screens: rigApi.ts, RigShell, RigConfig,
 │   │   │   │                              charts, per-tab files, QuickSetup, AskPanel
 │   │   │   ├── Common/                  Shared UI atoms
-│   │   │   └── *.jsx                    Gauges, modals, well manager, visualizer
+│   │   │   ├── TimeChart.tsx            Canvas chart (uPlot) for every long or live trend
+│   │   │   └── *.tsx                    Gauges, modals, well manager, visualizer
 │   │   └── assets/, index.css           Images and global styles
-│   ├── tests/                           Plain-node unit tests (*.test.mjs)
+│   ├── tests/                           Vitest: every page without a rig, charts, telemetry rules
 │   ├── dist/                            ★ Built site actually served by nginx
 │   ├── public/, static/                 Static assets copied into the build
 │   ├── vite.config.js                   Dev server :3001, proxy /api + /ws, chunk splitting
@@ -115,7 +116,7 @@ TimescaleDB  telemetry.modbus   (time, tags JSONB, fields JSONB)
 Python backend `18000`, Go server `8081` (nginx without it), launcher control `18091`, temporary analytics bridge `18002`.
 
 **Freshness rule.** A value is `LIVE` only while its own sample is younger than 10 s
-(`telemetry_contract.record_quality`, mirrored in `frontend/src/telemetry.js`). Anything else is
+(`telemetry_contract.record_quality`, mirrored in `frontend/src/telemetry.ts`). Anything else is
 `STALE` / `MISSING` / `INVALID` and the UI must render `—`, never `0`.
 
 ---
@@ -144,16 +145,16 @@ with real operational ones.
 
 | Route | File | Purpose |
 |---|---|---|
-| `/twin`, `/viewer-twin` | `DrillingTwin.jsx`, `ViewerTwin.jsx` | The HMI mimic of the driller's screen |
-| `/drilling-overview` | `DrillingOverview.jsx` + `…Scene.jsx` + `drillingOverviewModel.js` | Rig schematic: block follows HEIGHT, bit follows Bit Depth, alert card beside the bit (`DrillingAlerts.jsx`) |
-| `/edr` | `EDR.jsx` (9 400 lines) | Electronic Drilling Recorder strip charts, time/depth mode, export |
-| `/cameras` | `Cameras.jsx`, `cameraTrend.js` | Camera wall + the shared trend panel used by other pages |
+| `/twin`, `/viewer-twin` | `DrillingTwin.tsx`, `ViewerTwin.tsx` | The HMI mimic of the driller's screen |
+| `/drilling-overview` | `DrillingOverview.tsx` + `…Scene.tsx` + `drillingOverviewModel.ts` | Rig schematic: block follows HEIGHT, bit follows Bit Depth, alert card beside the bit (`DrillingAlerts.tsx`) |
+| `/edr` | `EDR.tsx` + `edr/` | Electronic Drilling Recorder strip charts, time/depth mode, export |
+| `/cameras` | `Cameras.tsx`, `cameraTrend.ts` | Camera wall + the shared trend panel used by other pages |
 | `/analytics/*` | `components/Analytics/**` | 12 Rig Analytics screens + Configure |
-| `/mud-pump/:id`, `/genset`, `/energy`, `/engine/:id` | `MudPump.jsx`, `GenSetHub.jsx`, `EnergyDashboard.jsx`, `EngineDetails.jsx` | Equipment pages |
-| `/well`, `/operation`, `/sync`, `/users`, `/login` | `WellPage.jsx`, `Operation.jsx`, `EdgeSyncPage.jsx`, `Users.jsx`, `Login.jsx` | Well data, BOP/ops, edge sync, admin |
+| `/mud-pump/:id`, `/genset`, `/energy`, `/engine/:id` | `MudPump.tsx`, `GenSetHub.tsx`, `EnergyDashboard.tsx`, `EngineDetails.tsx` | Equipment pages |
+| `/well`, `/operation`, `/sync`, `/users`, `/login` | `WellPage.tsx`, `Operation.tsx`, `EdgeSyncPage.tsx`, `Users.tsx`, `Login.tsx` | Well data, BOP/ops, edge sync, admin |
 
-Pure logic is deliberately split out of the JSX (`drillingOverviewModel.js`, `telemetry.js`,
-`powerPlant.js`, `cameraTrend.js`) so it can be unit-tested without a browser.
+Pure logic is deliberately split out of the JSX (`drillingOverviewModel.ts`, `telemetry.ts`,
+`powerPlant.js`, `cameraTrend.ts`) so it can be unit-tested without a browser.
 
 ---
 
@@ -184,7 +185,8 @@ cd frontend
 
 ```bat
 cd frontend
-..\runtime\node\npm.cmd run build     :: writes frontend/dist, which nginx serves
+..\runtime\node\npm.cmd run build     :: writes frontend/dist, which the web server serves
+..\runtime\node\npm.cmd test          :: type check is part of the build; the tests open every page without a rig
 ```
 
 A UI-only change therefore needs just a new `dist` + `Ctrl+F5` — no restart.
@@ -215,6 +217,6 @@ Backend changes need the app restarted (or `analytics_bridge.py install` for ana
 
 1. `launcher.py` — see every process the product is made of.
 2. `backend/main.py` → `/rig/latest` — the shortest path from PLC to screen.
-3. `frontend/src/hooks/useRealtimeData.js` + `telemetry.js` — how the UI decides a value is live.
+3. `frontend/src/hooks/useRealtimeData.ts` + `telemetry.ts` — how the UI decides a value is live.
 4. `backend/services/drilling_analytics.py` → `classify_operations` — the heart of the analytics.
 5. `backend/tests/test_phase1_integrity.py` — the data-integrity rules, written as tests.

@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strict": true, "noUncheckedSideEffectImports": false },
+  "include": [],
+  "files": ["src/components/TimeChart.tsx", "src/components/StackedTrends.tsx", "src/pages/edr/strokes.ts", "src/hooks/pollPlan.ts", "src/clock.ts", "src/global.d.ts"]
+}

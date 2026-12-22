@@ -1,0 +1,8 @@
+.tc { width: 100%; min-width: 0; overflow: hidden; }
+.tc .u-wrap { font: inherit; }
+.tc.is-zoomable .u-over { cursor: crosshair; }
+.tc .u-select { background: rgba(96, 165, 250, .18); }
+.tc .u-hz .u-cursor-x, .tc .u-vt .u-cursor-y { border-right: 1px solid rgba(203, 213, 225, .6); }
+.tc-tip { position: absolute; top: 2px; z-index: 5; pointer-events: none; white-space: nowrap; background: #0f1a2b; border: 1px solid #38506f; border-radius: 6px; padding: 3px 8px; font-size: 12px; color: #f1f5f9; font-variant-numeric: tabular-nums; }
+.tc-time { color: #cbd5e1; }
+.tc-row::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
