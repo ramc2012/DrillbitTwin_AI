@@ -402,6 +402,26 @@ def devices():
     as_each(steps)
 
 
+@group
+def cameras():
+    def steps(do):
+        cam = {"name": "Parity", "kind": "snapshot", "url": "http://127.0.0.1:9/x.jpg", "username": "u", "password": "pw", "fps": "2"}
+        before = do("GET", "/cameras", None, T.viewer)[1]["cameras"]
+        saved = do("PUT", "/cameras", {"cameras": [*before, cam, {**cam, "name": "Live", "kind": "rtsp", "url": "rtsp://127.0.0.1/s", "enabled": False}]}, T.admin)
+        yield "save", saved
+        yield "list", do("GET", "/cameras", None, T.viewer)
+        a, b = [c["id"] for c in saved[1]["cameras"][-2:]]
+        for i in (a, b, "none"):
+            t = do("GET", f"/cameras/{i}/ticket", None, T.viewer)
+            yield "ticket", (t[0], {**t[1], "ticket": 0}, t[2])
+        yield "no ticket", do("GET", f"/cameras/{a}/mjpeg", None)
+        for bad in ({"url": "ftp://x"}, {"name": ""}, {"kind": "x"}, {"fps": 9}, {"fps": "x"}, {"url": "http://a:b@c/"}):
+            yield f"bad {bad}", do("PUT", "/cameras", {"cameras": [{**cam, **bad}]}, T.admin)
+        yield "operator", do("PUT", "/cameras", {"cameras": []}, T.operator)
+        yield "restore", do("PUT", "/cameras", {"cameras": before}, T.admin)
+    as_each(steps)
+
+
 def go(do):
     return do("GET", "/modbus-config/", None, T.viewer)[2] != "uvicorn"
 

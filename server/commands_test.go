@@ -55,7 +55,9 @@ func TestAWriteCountsOnlyWhenThePLCConfirmsIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = m.register(5, 77); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+		err = m.register(5, 77)
+		_ = m.conn.Close()
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("want %q, got %v", want, err)
 		}
 	}
@@ -79,7 +81,9 @@ func TestTheHooterBitLeavesTheOtherBitsAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := m.bit(41, 0, step.on); err != nil || value != step.want {
+		err = m.bit(41, 0, step.on)
+		_ = m.conn.Close()
+		if err != nil || value != step.want {
 			t.Errorf("%v: %x %v", step.on, value, err)
 		}
 	}

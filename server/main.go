@@ -24,18 +24,19 @@ import (
 )
 
 type app struct {
-	db         *pgxpool.Pool
-	secret     []byte
-	mux        *http.ServeMux
-	live       *gateway
-	python     *httputil.ReverseProxy
-	origin     string // the Python backend's address
-	env        string
-	store      *store
-	engine     *engine
-	latest     latestCache
-	plant      plantJob
-	collecting sync.Mutex // one writer of the collector's configuration at a time
+	db          *pgxpool.Pool
+	secret      []byte
+	mux         *http.ServeMux
+	live        *gateway
+	python      *httputil.ReverseProxy
+	origin      string // the Python backend's address
+	env         string
+	store       *store
+	engine      *engine
+	latest      latestCache
+	plant       plantJob
+	camerasWork *cameraWork
+	collecting  sync.Mutex // one writer of the collector's configuration at a time
 }
 
 func setting(name, fallback string) string {
@@ -81,6 +82,7 @@ func newApp(db *pgxpool.Pool, secret, backend string) *app {
 	a.messages()
 	a.deviceRoutes()
 	a.commands()
+	a.cameras()
 	return a
 }
 
