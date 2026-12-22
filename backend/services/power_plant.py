@@ -22,6 +22,7 @@ What this module deliberately does not do
 """
 
 import json
+import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -657,7 +658,10 @@ accumulator = PowerPlantAccumulator()
 
 
 def start_power_plant_analytics(db: Optional[Session] = None):
-    """Start the accumulator, but only once a generator controller has been configured."""
+    """Start the accumulator, but only once a generator controller has been configured, and only when the Go server
+    (server/plant.go) does not keep this ledger."""
+    if os.getenv("GENERATOR_LEDGER") == "server":
+        return False
     own = db is None
     db = db or SessionLocal()
     try:

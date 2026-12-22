@@ -1,0 +1,366 @@
+"""Compares the Go server with the Python backend: the same requests to both, the answers side by side.
+
+    python server/parity.py http://127.0.0.1:18100 http://127.0.0.1:18106 <group …>
+
+Both must use the same database, which must be a development one: some groups create and delete rows. Fields that differ by
+nature (ids, the time of the request) are masked; numbers must agree to 9 digits. Requests that Go still passes on to
+Python are reported, so a "same" always means Go answered by itself.
+"""
+import json
+import math
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+PY, GO = sys.argv[1], sys.argv[2]
+MASK = set("id gto_id well_id created_at updated_at createdAt updatedAt startedAt completedAt receivedAt acknowledgedAt repliedAt server_time "
+           "_server_time _sampled_at access_token to from local_from local_to age_s".split())
+failures = passed = 0
+
+
+def call(base, method, path, body=None, token=None, form=None, headers=None, raw=False):
+    data, h = None, dict(headers or {})
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+    elif body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(base + path, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            status, text, server = r.status, r.read(), r.headers.get("server")
+    except urllib.error.HTTPError as e:
+        status, text, server = e.code, e.read(), e.headers.get("server")
+    if raw:
+        return status, text, server
+    try:
+        return status, json.loads(text) if text else None, server
+    except ValueError:
+        return status, text, server
+
+
+def differences(a, b, at="", mask=MASK, near=1e-9):
+    if at.rsplit(".", 1)[-1] in mask:
+        return []
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = [f"{at}.{k}: only Python = {json.dumps(a[k])[:80]}" for k in a.keys() - b.keys() - mask] + [f"{at}.{k}: only Go = {json.dumps(b[k])[:80]}" for k in b.keys() - a.keys() - mask]
+        for k in a.keys() & b.keys():
+            out += differences(a[k], b[k], f"{at}.{k}", mask, near)
+        return out
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return [f"{at}: {len(a)} items in Python, {len(b)} in Go"]
+        return [d for i, (x, y) in enumerate(zip(a, b)) for d in differences(x, y, f"{at}[{i}]", mask, near)]
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
+        # an average is rounded to 0.01, and PostgreSQL adds up in a varying order: two equal requests to Python differ as well
+        return [] if math.isclose(a, b, rel_tol=1e-9, abs_tol=near) else [f"{at}: {a} / {b}"]
+    return [] if a == b and type(a) == type(b) else [f"{at}: {json.dumps(a, default=str)[:90]} / {json.dumps(b, default=str)[:90]}"]
+
+
+def compare(label, py, go, **how):
+    global failures, passed
+    found = [] if py[0] == go[0] else [f"status {py[0]} / {go[0]}"]
+    if go[2] == "uvicorn":
+        found.append("answered by Python, not ported")
+    if py[0] == go[0] and py[0] != 422:              # the wording of a refused form is not compared
+        found += differences(py[1], go[1], **how)
+    if found:
+        failures += 1
+        print(f"DIFFERENT {label} ({len(found)})")
+        for line in found[:how.get("show", 8)]:
+            print("   ", line)
+    else:
+        passed += 1
+
+
+def pair(*a, **kw):
+    """The same request to both at the same time."""
+    with ThreadPoolExecutor(2) as pool:
+        return [f.result() for f in [pool.submit(call, base, *a, **kw) for base in (PY, GO)]]
+
+
+def both(method, path, body=None, token=None, label=None, **kw):
+    how = {k: kw.pop(k) for k in ("mask", "near") if k in kw}
+    a, b = pair(method, path, body, token, **kw)
+    compare(label or f"{method} {path} -> {a[0]}", a, b, **how)
+    return a, b
+
+
+def login(base, name, password):
+    return call(base, "POST", "/auth/login", form={"username": name, "password": password})[1]["access_token"]
+
+
+GROUPS = {}
+
+
+def group(f):
+    GROUPS[f.__name__] = f
+    return f
+
+
+class Tokens:
+    admin = operator = viewer = None
+
+
+T = Tokens()
+
+
+def sign_in():
+    T.admin = login(PY, "Drillbit_Twin", os.environ["ADMIN_PASSWORD"])
+    for role in ("operator", "viewer"):
+        name = f"parity_{role}"
+        call(PY, "POST", "/auth/users", {"username": name, "email": f"{name}@test", "password": "parity-only", "role": role}, T.admin)
+        setattr(T, role, login(PY, name, "parity-only"))
+
+
+def as_each(steps):
+    """Run a scenario once against each backend and compare step by step. `steps(call)` yields (label, answer)."""
+    runs = [list(steps(lambda *a, base=base, **k: call(base, *a, **k))) for base in (PY, GO)]
+    for (label, a), (_l, b) in zip(*runs):
+        compare(label, a, b)
+    if len(runs[0]) != len(runs[1]):
+        print("DIFFERENT number of steps")
+
+
+@group
+def accounts():
+    for token in (None, "nonsense", T.viewer, T.operator, T.admin):
+        both("GET", "/auth/users", token=token)
+    both("POST", "/auth/login", form={"username": "Drillbit_Twin", "password": "wrong"})
+    both("POST", "/auth/login", form={"username": "nobody", "password": "x"})
+    both("POST", "/auth/login", form={"username": "Drillbit_Twin"})
+    both("POST", "/auth/login", form={"username": "Drillbit_Twin", "password": os.environ["ADMIN_PASSWORD"]})
+    both("POST", "/auth/kiosk-login")
+    both("POST", "/auth/verify-pin", {"pin": "1"}, T.viewer)
+    both("POST", "/auth/verify-pin", {"pin": "1"}, T.operator)
+
+    def steps(do):
+        new = {"username": "p_tmp", "email": "p_tmp@test", "password": "pässword-1", "role": " Operator "}
+        yield "create", do("POST", "/auth/users", new, T.admin)
+        yield "again", do("POST", "/auth/users", new, T.admin)
+        yield "same email", do("POST", "/auth/users", {**new, "username": "other"}, T.admin)
+        yield "bad role", do("POST", "/auth/users", {**new, "username": "o", "email": "o", "role": "boss"}, T.admin)
+        yield "missing", do("POST", "/auth/users", {"username": "o"}, T.admin)
+        yield "as operator", do("POST", "/auth/users", new, T.operator)
+        yield "sign in", do("POST", "/auth/login", form={"username": "p_tmp", "password": "pässword-1"})
+        yield "list", do("GET", "/auth/users", None, T.admin)
+        yield "delete", do("DELETE", "/auth/users/p_tmp", None, T.admin)
+        yield "delete again", do("DELETE", "/auth/users/p_tmp", None, T.admin)
+        yield "delete self", do("DELETE", "/auth/users/Drillbit_Twin", None, T.admin)
+        yield "register", do("POST", "/auth/register", {**new, "username": "p_reg", "email": "p_reg"})
+        yield "tidy", do("DELETE", "/auth/users/p_reg", None, T.admin)
+    as_each(steps)
+    # a password stored by one is accepted by the other
+    for maker, checker in ((PY, GO), (GO, PY)):
+        call(maker, "POST", "/auth/users", {"username": "p_x", "email": "p_x", "password": "crossover ✓"}, T.admin)
+        status = call(checker, "POST", "/auth/login", form={"username": "p_x", "password": "crossover ✓"})[0]
+        compare("password crossover", (200, None, None), (status, None, None))
+        call(PY, "DELETE", "/auth/users/p_x", None, T.admin)
+
+
+@group
+def preferences():
+    for key in ("rig_name", "edr-nothing", "sync_config", "rig_cameras", "etp_config"):
+        both("GET", f"/preferences/{key}", token=T.viewer)
+    both("GET", "/preferences/rig_name")
+
+    def steps(do):
+        for value in ({"a": [1, 2.5, None, "<b>&é"]}, "plain", 5, None, [], True):
+            yield "save", do("POST", "/preferences/edr-parity", value, T.viewer)
+            yield "read", do("GET", "/preferences/edr-parity", None, T.viewer)
+        yield "refused", do("POST", "/preferences/sync_config", {}, T.admin)
+    as_each(steps)
+    call(PY, "POST", "/preferences/edr-parity", {"x": "<ü>"}, T.viewer)
+    both("GET", "/preferences/edr-parity", token=T.viewer)
+
+
+@group
+def wells():
+    for path in ("/wells", "/wells/", "/wells/active", "/wells/service-types", "/wells/archives", "/wells/archive/describe?bucket=b", "/wells/archive/data?bucket=b&metrics=a,b",
+                 "/wells/999999/summary", "/wells/abc/summary", "/wells/999999/active-gto"):
+        both("GET", path, token=T.viewer)
+    both("GET", "/wells")
+    well = {"name": " Parity 1 ", "rig": "R-1", "field": "Süd <1>", "plannedTdM": "3000", "operator": None, "serviceType": "Workover"}
+    section = {"section_name": "A", "depth_from": 0, "depth_to": 500, "hole_size": 17.5, "bit_size": 17.5}
+    formation = {"formation_name": "F", "formation_top_depth": 0, "formation_bottom_depth": 600, "mud_weight": 1.1}
+    target = {"depth_from": 0, "depth_to": 400, "target_wob_min": 2, "expected_trouble_zone": "none"}
+    plan = {"well": well, "gto": {"gto_number": " 7 ", "gto_version": "1"}, "sections": [section], "formations_pressure": [formation], "target_parameters": [target]}
+
+    def steps(do):
+        stamp = str(time.time())
+        w = do("POST", "/wells", {**well, "uwi": "U" + stamp}, T.operator)
+        yield "create", (w[0], {**w[1], "uwi": 0}, w[2])
+        yield "twice", do("POST", "/wells", {**well, "uwi": "U" + stamp}, T.operator)
+        yield "viewer", do("POST", "/wells", well, T.viewer)
+        yield "no name", do("POST", "/wells", {}, T.operator)
+        i = w[1]["id"]
+        for path in ("summary", "active-gto", "gto-context?depth=5", "active-section?depth=5"):
+            yield path, do("GET", f"/wells/{i}/{path}", None, T.viewer)
+        yield "no depth", do("GET", f"/wells/{i}/gto-context", None, T.viewer)
+        yield "change", (lambda a: (a[0], {**a[1], "uwi": 0}, a[2]))(do("PUT", f"/wells/{i}", {**well, "name": "Changed", "spudDate": "2026-01-02"}, T.operator))
+        for change in ({"sections": []}, {"sections": [section, section]}, {"sections": [{**section, "depth_to": 9000}]}, {"sections": [{**section, "depth_to": 0}]},
+                       {"sections": [{**section, "casing_shoe_depth": 900}]}, {"sections": [{"depth_from": 1}]}, {"formations_pressure": [{**formation, "formation_bottom_depth": 9999}]}):
+            yield f"bad plan {list(change)[0]}", do("POST", f"/wells/{i}/gto", {**plan, **change}, T.operator)
+        one = do("POST", f"/wells/{i}/gto", plan, T.operator)
+        yield "plan", one
+        two = do("POST", f"/wells/{i}/gto", {**plan, "gto": {"gto_number": "8", "gto_version": "2", "is_active": False}}, T.operator)
+        yield "plan 2", two
+        yield "activate", do("POST", f"/wells/{i}/gto/{two[1]['id']}/activate", None, T.operator)
+        yield "activate none", do("POST", f"/wells/{i}/gto/0/activate", None, T.operator)
+        for depth in (0, 450, 550, 2000):
+            yield f"at {depth}", do("GET", f"/wells/{i}/gto-context?depth={depth}", None, T.viewer)
+        yield "active plan", do("GET", f"/wells/{i}/active-gto", None, T.viewer)
+        before = do("GET", "/wells/active", None, T.viewer)[1]
+        if before:
+            do("POST", f"/wells/{before['id']}/complete", None, T.operator)
+        yield "start", (lambda a: (a[0], {**a[1], "uwi": 0}, a[2]))(do("POST", f"/wells/{i}/start", None, T.operator))
+        yield "start other", do("POST", "/wells/0/start", None, T.operator)
+        yield "active", (lambda a: (a[0], {**a[1], "uwi": 0}, a[2]))(do("GET", "/wells/active", None, T.viewer))
+        yield "complete", (lambda a: (a[0], {**a[1], "uwi": 0}, a[2]))(do("POST", f"/wells/{i}/complete", None, T.operator))
+        yield "report", (lambda a: (a[0], {**a[1], "well": 0}, a[2]))(do("GET", f"/wells/{i}/report", None, T.viewer))
+        a = do("GET", f"/wells/{i}/export?format=csv", None, T.viewer, raw=True)
+        yield "csv", (a[0], [line for line in a[1].decode().splitlines() if not re.match("UWI|Started|Completed", line)], a[2])
+        if before:
+            do("POST", f"/wells/{before['id']}/start", None, T.operator)
+        made = do("POST", "/wells/create-with-gto", {**plan, "well": {**well, "uwi": "G" + stamp}}, T.operator)
+        yield "together", (made[0], {**made[1], "well": {**made[1]["well"], "uwi": 0}}, made[2])
+        yield "together, no rig", do("POST", "/wells/create-with-gto", {**plan, "well": {"name": "x"}}, T.operator)
+    as_each(steps)
+    first = call(PY, "GET", "/wells", None, T.viewer)[1][0]["id"]
+    for path in ("", "?format=json"):
+        a, b = (call(x, "GET", f"/wells/{first}/export{path}", None, T.viewer, raw=True) for x in (PY, GO))
+        compare("well export" + path, (a[0], None, None), (b[0], None, b[2]))
+
+
+def newest():
+    from datetime import datetime
+    return datetime.fromisoformat(os.environ["NEWEST"])      # the time of the newest recorded sample (UTC)
+
+
+EVERY = "WOB,drilling.wob,ROP,BH,acs.block_position,STP_PRS,SLIPS_STAT,TONG_TRQ,activity,Depth,FLOW_IN"
+
+
+def windows(hours, shifts=(0, 0.37)):
+    from datetime import timedelta
+    for shift in shifts:
+        stop = newest() - timedelta(hours=shift)
+        window = f"start={(stop - timedelta(hours=hours)).isoformat()}Z&stop={stop.isoformat()}Z"
+        for extra in ("", f"&metrics={EVERY}", f"&metrics={EVERY}&points=300", f"&metrics={EVERY}&points=300&envelope=1"):
+            both("GET", f"/rig/history-range?{window}{extra}", token=T.viewer, mask=set(), near=.0101, label=f"history {hours} h {shift} {extra[:60]}")
+        both("GET", f"/rig/series?metrics={EVERY}&points=200&{window}", token=T.viewer)
+
+
+SHARED = set("last_value active_power_kw reactive_power_kvar apparent_power_kva generator_frequency_hz generator_voltage_v voltage_ry_v voltage_yb_v voltage_br_v current_r_a current_y_a "
+             "current_b_a generator_current_a power_factor generator_load_pct engine_rpm engine_coolant_temp_c engine_oil_temp_c engine_oil_pressure_kpa battery_voltage_v fuel_level_pct "
+             "engine_hours energy_exported_kwh".split())
+
+
+@group
+def readings():
+    for path in ("/rig/latest", "/rig/field-registry", "/rig/sensors"):
+        # generators report the same names at the same instant; which one the shared name shows is not defined in either
+        both("GET", path, token=T.viewer, mask=MASK | SHARED if "field" not in path else MASK)
+        both("GET", path)
+    for bad in ("/rig/history-range", "/rig/series"):
+        both("GET", bad, token=T.viewer)
+    for hours in (0.05, 0.2, 0.9):
+        windows(hours)
+
+
+@group
+def history5():
+    windows(5)
+
+
+@group
+def history23():
+    windows(23, (0.37,))
+
+
+@group
+def exports():
+    from datetime import timedelta
+    stop = newest() - timedelta(hours=1)
+    for hours, kind in ((0.03, "csv"), (3, "csv"), (3, "excel")):
+        path = f"/export/{kind}?start_date={(stop - timedelta(hours=hours)).isoformat()}Z&end_date={stop.isoformat()}Z"
+        for fields in ("", "&fields=WOB,Depth,none"):
+            a, b = pair("GET", path + fields, None, T.viewer, raw=True)
+            if kind == "csv" and a[0] == 200:
+                compare(f"export {hours} h {fields}", *((s, table(t.decode()), v) for s, t, v in (a, b)), near=.0101)
+            else:
+                compare(f"export {kind} {fields}", (a[0], None, None), (b[0], None, b[2]))
+
+
+def table(text):
+    """Lines as {column: value}: the columns are in another order. Lines of one instant are sorted, they have no order."""
+    head, *lines = [line.split(",") for line in text.splitlines()]
+    return sorted(({k: number(v) for k, v in zip(head, line) if v != ""} for line in lines), key=lambda line: (line["Time"], sorted(line)))
+
+
+def number(text):
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+@group
+def equipment():
+    skip = MASK | {"last_run_at", "last_sample_at", "running", "seconds", "observed_s", "running_s", "durations_s", "energy_kwh", "utilization_pct", "loaded_share_pct"}
+    both("GET", "/power-plant/status", token=T.viewer, mask=skip)
+    for slot in ("gs1", "gs2", "gs4", "GS1", "gs9"):
+        both("GET", f"/power-plant/history/{slot}?hours=48", token=T.viewer, mask=MASK | {"seconds"}, near=1e-3)
+        both("GET", f"/power-plant/timeline/{slot}?hours=48", token=T.viewer, near=.2)
+        both("GET", f"/power-plant/series/{slot}?range=-10m", token=T.viewer)
+        both("GET", f"/power-plant/profile/{slot}?hours=30", token=T.viewer, near=.2)
+    if "NEWEST" in os.environ:
+        from datetime import datetime, timedelta
+        end = datetime.fromisoformat(os.environ["NEWEST"])
+        for hours in (0.1, 6, 20):
+            both("GET", f"/power-plant/series/gs1?start={(end - timedelta(hours=hours)).isoformat()}Z&stop={end.isoformat()}Z", token=T.viewer, near=.0101)
+    both("GET", "/power-plant/series/gs1?start=2026-01-02T00:00:00Z", token=T.viewer)
+    for path in ("status", "totals", "totals?hours=0", "totals?hours=100", "series", "series?hours=30"):
+        both("GET", f"/gas-skid/{path}", token=T.viewer, near=.0101)
+    for path in ("MP1/live", "mp2/live", "MP3/live", "MP1/configuration", "MP2/history?range=-30h"):
+        both("GET", f"/mud-pumps/{path}", token=T.viewer)
+
+    def steps(do):
+        yield "save", do("PUT", "/mud-pumps/MP2/configuration", {"limits": {"spm": 90}}, T.operator)
+        yield "viewer", do("PUT", "/mud-pumps/MP2/configuration", {}, T.viewer)
+        yield "read", do("GET", "/mud-pumps/MP2/configuration", None, T.viewer)
+        yield "clear", do("PUT", "/mud-pumps/MP2/configuration", {}, T.operator)
+    as_each(steps)
+
+
+@group
+def messages():
+    def steps(do):
+        first = do("POST", "/messages", {"message_type": "Safety", "priority": "odd", "subject": " s ", "body": " Größe "}, T.operator)
+        yield "send", first
+        yield "viewer", do("POST", "/messages/", {"body": "x"}, T.viewer)
+        yield "empty", do("POST", "/messages/", {"body": ""}, T.operator)
+        yield "long", do("POST", "/messages/", {"body": "x" * 2001}, T.operator)
+        i = first[1]["id"]
+        yield "ack", do("POST", f"/messages/{i}/ack", None, T.operator)
+        yield "reply", do("POST", f"/messages/{i}/reply", {"reply_text": " ok "}, T.operator)
+        yield "none", do("POST", "/messages/0/ack", None, T.operator)
+        yield "central", do("POST", "/messages/incoming", {"message": "m", "title": "t", "sender_name": "hq"}, None)
+        yield "central empty", do("POST", "/messages/receive", {"message": "  "}, None)
+        yield "newest", do("GET", "/messages/?limit=2", None, T.viewer)
+        yield "bad limit", do("GET", "/messages/?limit=0", None, T.viewer)
+    as_each(steps)
+
+
+if __name__ == "__main__":
+    sign_in()
+    for name in sys.argv[3:] or GROUPS:
+        GROUPS[name]()
+    print(f"{passed} the same, {failures} different")
+    sys.exit(bool(failures))

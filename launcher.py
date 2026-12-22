@@ -24,7 +24,7 @@ DATA = ROOT / 'data'
 LOGS = ROOT / 'logs'
 STATE = DATA / 'launcher.json'
 STOP = threading.Event()
-PORTS = {'postgres': 15432, 'mqtt': 11883, 'backend': 18000, 'web': 8081, 'control': 18091, 'live': 18005}
+PORTS = {'postgres': 15432, 'mqtt': 11883, 'backend': 18000, 'web': 8081, 'control': 18091}
 URL = f"http://127.0.0.1:{PORTS['web']}"
 CHILDREN = {}
 READY = False
@@ -157,9 +157,6 @@ def check_children():
             if name == 'cameras':
                 # Optional: snapshot cameras and the rest of the application keep running.
                 log('Live RTSP video is unavailable until it is back; snapshot cameras still work.')
-            if name == 'live':
-                # Optional: nginx sends screens to the backend itself.
-                log('The backend serves live readings itself until it is back.')
             if name == 'ai':
                 # The local AI is optional: analytics keep running and the assistant falls back to limited mode.
                 log('The assistant continues in limited mode until the local model is back.')
@@ -170,7 +167,7 @@ def check_children():
                     pass
             code = process.poll()
             CHILDREN.pop(name, None)
-            if RECOVERY is None and name in ('cameras', 'live', 'ai', 'mqtt', 'telegraf'):      # not needed for starting up
+            if RECOVERY is None and name in ('cameras', 'ai', 'mqtt', 'telegraf'):      # not needed for starting up
                 log(f'{name} stopped while starting (exit code {code}, see logs/{name}.log). Continuing without it.')
                 EARLY_STOPS.append(name)
                 continue
@@ -203,14 +200,25 @@ def start_collector():
     spawn('telegraf', collector_args())
 
 
+def go_server():
+    """The DrillBit Twin server (server/, written in Go), or None: then nginx and the Python backend do all of it.
+    DRILLBIT_GO_SERVER=0 in config.env switches it off."""
+    exe = ROOT / 'runtime/native/drillbit_server.exe'
+    return exe if exe.exists() and os.environ.get('DRILLBIT_GO_SERVER') != '0' else None
+
+
 def start_web():
-    nginx = ROOT / 'runtime/nginx'
+    nginx, server = ROOT / 'runtime/nginx', go_server()
     # A crashed nginx master can leave workers holding the port, and the new one could then not start.
     if _port_busy(PORTS['web']):
         close_processes(nginx)
+        close_processes(ROOT / 'runtime/native')
         if _port_busy(PORTS['web']):
             raise RuntimeError(f"port {PORTS['web']} is still in use")
-    spawn('web', [nginx / 'nginx.exe'], nginx)
+    if server:
+        spawn('web', [server], server.parent)
+    else:
+        spawn('web', [nginx / 'nginx.exe'], nginx)
 
 
 def config_hash():
@@ -227,7 +235,7 @@ def supervise():
         return attempt
 
     RECOVERY = Recovery({'postgres': start_postgres, 'mqtt': start_mqtt, 'backend': start_backend,
-                         'telegraf': start_collector, 'web': start_web, 'live': optional('live', start_live_gateway),
+                         'telegraf': start_collector, 'web': start_web,
                          'cameras': optional('cameras', start_cameras), 'ai': optional('ai', start_local_ai)},
                         log, slow=('cameras', 'ai'))
     for name in CHILDREN:
@@ -295,7 +303,11 @@ def environment():
         'TELEGRAF_HOST_CONF_PATH': '', 'LIVE_MODE': 'true', 'ENV': 'production',
         'CORS_ORIGINS': URL + f",http://localhost:{PORTS['web']}",
         'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1',
+        'LISTEN': f"0.0.0.0:{PORTS['web']}", 'PYTHON_BACKEND': f"http://127.0.0.1:{PORTS['backend']}",
+        'WEBROOT': str(ROOT / 'frontend/dist'),
     })
+    # The generator run-time ledger has exactly one keeper.
+    os.environ['GENERATOR_LEDGER'] = 'server' if go_server() else 'backend'
     return values
 
 
@@ -395,36 +407,25 @@ def start_services():
     start_backend()
     wait_http(f"http://127.0.0.1:{PORTS['backend']}/health")
     start_collector()
-    start_live_gateway()
+    if not go_server():
+        prepare_nginx()
+    start_web()
+    # Health is asked through the same server the browser will use.
+    wait_http(URL + '/api/health')
+    start_local_ai()
+    start_cameras()
+
+
+def prepare_nginx():
     nginx = ROOT / 'runtime/nginx'
     (nginx / 'logs').mkdir(parents=True, exist_ok=True)
     for temp_name in ('client_body_temp', 'proxy_temp', 'fastcgi_temp', 'uwsgi_temp', 'scgi_temp'):
         (nginx / 'temp' / temp_name).mkdir(parents=True, exist_ok=True)
     webroot = (ROOT / 'frontend/dist').as_posix()
     template = (ROOT / 'nginx.conf.template').read_text()
-    conf = template.replace('@WEBROOT@', webroot).replace('@WEBPORT@', str(PORTS['web'])).replace('@APIPORT@', str(PORTS['backend'])).replace('@LIVEPORT@', str(PORTS['live']))
+    conf = template.replace('@WEBROOT@', webroot).replace('@WEBPORT@', str(PORTS['web'])).replace('@APIPORT@', str(PORTS['backend']))
     (nginx / 'conf/nginx.conf').write_text(conf)
     command([nginx / 'nginx.exe', '-t'], cwd=nginx)
-    start_web()
-    # Health is proxied through the same server the browser will use.
-    wait_http(URL + '/api/health')
-    start_local_ai()
-    start_cameras()
-
-
-def start_live_gateway():
-    """Optional live-readings gateway (runtime/native/drillbit_gateway.exe). Loopback only; never blocks startup: nginx
-    sends screens to the backend itself while it is not running."""
-    exe = ROOT / 'runtime/native/drillbit_gateway.exe'
-    if not exe.exists():
-        return
-    try:
-        os.environ['GATEWAY_LISTEN'] = f"127.0.0.1:{PORTS['live']}"
-        os.environ['GATEWAY_BACKEND'] = f"ws://127.0.0.1:{PORTS['backend']}/ws/realtime"
-        spawn('live', [exe], exe.parent)
-        log(f"Live-readings gateway starting on 127.0.0.1:{PORTS['live']}.")
-    except Exception as exc:
-        log(f'Live-readings gateway not started: {exc}. The backend serves live readings itself.')
 
 
 def start_cameras():
@@ -458,9 +459,9 @@ def start_local_ai():
 def shutdown_services():
     global READY
     READY = False
-    for name in ('cameras', 'ai', 'web', 'live', 'telegraf', 'backend', 'mqtt', 'legacy-influx', 'postgres'):
+    for name in ('cameras', 'ai', 'web', 'telegraf', 'backend', 'mqtt', 'legacy-influx', 'postgres'):
         try:
-            if name == 'web' and name in CHILDREN and CHILDREN[name].poll() is None:
+            if name == 'web' and not go_server() and name in CHILDREN and CHILDREN[name].poll() is None:
                 command([ROOT / 'runtime/nginx/nginx.exe', '-s', 'quit'], cwd=ROOT / 'runtime/nginx', timeout=10)
                 CHILDREN[name].wait(timeout=15)
             if name == 'postgres' and name in CHILDREN and CHILDREN[name].poll() is None:

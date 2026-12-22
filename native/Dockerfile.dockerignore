@@ -1,0 +1,5 @@
+*
+!server
+!native/history
+!native/engine
+**/target

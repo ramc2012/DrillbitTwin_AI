@@ -1,0 +1,15 @@
+[package]
+name = "drillbit_engine"
+version = "1.0.0"
+edition = "2021"
+description = "Calculations for DrillBit Twin: history buckets and drilling analytics. Works only on what it is given: no PLC, database, file or network access."
+
+[dependencies]
+drillbit_history = { path = "../history" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

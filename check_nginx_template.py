@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 NGINX = ROOT / 'runtime' / 'nginx'
-PORTS = {'web': 8081, 'backend': 18000, 'live': 18005}
+PORTS = {'web': 8081, 'backend': 18000}
 
 
 def main():
@@ -27,8 +27,7 @@ def main():
     conf = (template.read_text(encoding='utf-8')
             .replace('@WEBROOT@', (ROOT / 'frontend/dist').as_posix())
             .replace('@WEBPORT@', str(PORTS['web']))
-            .replace('@APIPORT@', str(PORTS['backend']))
-            .replace('@LIVEPORT@', str(PORTS['live'])))
+            .replace('@APIPORT@', str(PORTS['backend'])))
     (NGINX / 'logs').mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', suffix='.conf', dir=str(NGINX / 'conf'), delete=False, encoding='utf-8', newline='\n') as fh:
         fh.write(conf)

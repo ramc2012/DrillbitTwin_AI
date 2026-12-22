@@ -1,25 +1,32 @@
 # Go and Rust parts
 
-Two small, optional programs next to the Python backend. Both only read. If either is missing or fails, the backend does
-the same job itself, more slowly, and nothing else changes.
+The application is being moved from Python to Go (server, API) and Rust (heavy calculations), one part at a time. What has
+moved is answered by the Go server; it passes everything else on to the Python backend, so every page works at any time.
 
 | Part | Language | Job | Without it |
 |---|---|---|---|
-| `history/` → `drillbit_history.dll` | Rust, no dependencies | Turns recorded samples into chart buckets (averages, or lowest / highest / last) | The SQL in `backend/services/timescale.py` |
-| `gateway/` → `drillbit_gateway.exe` | Go, one vendored library | Gives every screen its own live connection, so a stalled one cannot delay the rest | nginx sends screens to the backend |
-
-They were chosen by measurement (24 h of 500 ms samples, development machine): a 24 h all-tag history query took 10.8 s in
-SQL and 0.8 s with the Rust engine. The drilling analytics themselves took 0.1 s for three days, so they stay in Python.
+| `server/` → `drillbit_server.exe` | Go, two vendored libraries | The web server on port 8081: pages, sign-in, settings, wells, readings, history, exports, generators, gas skid, mud pumps, messages, live feed | nginx and the Python backend, as before (`DRILLBIT_GO_SERVER=0` in `config.env` does the same) |
+| `native/engine/` → `drillbit_engine.exe` | Rust | Calculation process started by the server: chart history. No access to PLC, database or network | The server uses SQL; slower |
+| `native/history/` → `drillbit_history.dll` | Rust, no dependencies | The same history code, for the Python backend | SQL in `backend/services/timescale.py` |
 
 **Build for the rig PC** (Docker, from the project folder). The files go to `runtime/native/`, where the launcher finds them:
 
-    docker build -f native/Dockerfile --output runtime/native native
+    docker build -f native/Dockerfile --output runtime/native .
 
 **Test**
 
     cd native/history && cargo test
-    cd native/gateway && go test -race ./...
-    cd backend && DRILLBIT_TEST_POSTGRES=postgresql://... pytest tests/test_native_history.py     # Rust against SQL
+    cd native/engine && cargo build --release
+    cd server && ENGINE=../native/engine/target/release/drillbit_engine go test -race .
 
-**Check on the rig**: `/api/health` shows `"history_engine": "rust"` or why SQL is used; `http://127.0.0.1:18005/health`
-shows the gateway's screens and backend connection. `DRILLBIT_NATIVE_HISTORY=0` in `config.env` switches the Rust engine off.
+**Compare with Python** (both running on the same development database; it writes test rows):
+
+    python server/parity.py http://127.0.0.1:18100 http://127.0.0.1:18106/api accounts wells readings history5 equipment
+
+An answer counts as the same only if Go gave it itself. A new route belongs in `parity.py` before Python's copy is removed.
+
+**Rules**
+- The generator run-time ledger has one keeper: `GENERATOR_LEDGER` is `server` or `backend`, set by the launcher.
+- Writing to a PLC is still done only by `backend/services/plc_write_policy.py`.
+
+**Check on the rig**: `http://127.0.0.1:8081/health/server` shows the connected screens and which history engine is in use.

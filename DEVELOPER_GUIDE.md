@@ -21,8 +21,9 @@ DrillbitTwin_Windows_Offline/
 ├── analytics_bridge.py                  Hot-patch analytics on port 18002 without a restart
 ├── modbus_optimize.py                   Optional: fewer Modbus requests per poll (read-only)
 ├── config.env                           Credentials & switches (DB, MQTT, JWT, WITSML…)
-├── nginx.conf.template                  Web-server template (@WEBPORT@/@APIPORT@/@LIVEPORT@/@WEBROOT@)
-├── native/                              Go live-readings gateway and Rust history engine (see native/README.md)
+├── nginx.conf.template                  Web-server template (@WEBPORT@/@APIPORT@/@WEBROOT@); used only without the Go server
+├── native/                              Rust calculation engine and history library (see native/README.md)
+├── server/                              Go server: screens, sign-in, wells, readings, equipment (see native/README.md)
 ├── package_zip.py / verify_*.py         Packaging and post-install self-checks
 ├── README.txt / PACKAGE_CONTENTS.txt    End-user install notes (not for developers)
 │
@@ -72,7 +73,7 @@ DrillbitTwin_Windows_Offline/
 │   ├── nginx/                           Web server (also writes logs/access.log)
 │   ├── mosquitto/                       MQTT broker
 │   ├── node/                            Node.js, only needed to rebuild the frontend
-│   ├── native/                          Built from native/: drillbit_gateway.exe, drillbit_history.dll (optional)
+│   ├── native/                          Built from server/ and native/: drillbit_server.exe, drillbit_engine.exe, drillbit_history.dll
 │   ├── go2rtc/                          Optional RTSP→browser camera converter
 │   └── influx/, llm/                    Legacy history migration, local AI model
 │
@@ -111,7 +112,7 @@ TimescaleDB  telemetry.modbus   (time, tags JSONB, fields JSONB)
 ```
 
 **Ports** (all bound to the PC, nothing public): PostgreSQL `15432`, MQTT `11883`,
-FastAPI `18000`, nginx `8081`, launcher control `18091`, temporary analytics bridge `18002`, optional live-readings gateway `18005`.
+Python backend `18000`, Go server `8081` (nginx without it), launcher control `18091`, temporary analytics bridge `18002`.
 
 **Freshness rule.** A value is `LIVE` only while its own sample is younger than 10 s
 (`telemetry_contract.record_quality`, mirrored in `frontend/src/telemetry.js`). Anything else is
