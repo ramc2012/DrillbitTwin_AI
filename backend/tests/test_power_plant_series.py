@@ -63,3 +63,15 @@ def test_the_sampling_interval_survives_the_json_encoder(calls):
     from fastapi.encoders import jsonable_encoder
     sent = jsonable_encoder(power_plant.get_slot_series("gs1", start=START, stop=START + timedelta(hours=1), db=None, _=None))
     assert sent["rows"][0]["_interval_ms"] == 500
+
+
+def test_the_load_profile_reads_the_whole_window_not_five_minutes(calls):
+    start, end = START, START + timedelta(hours=24)
+    power_plant._generator_rows(None, SimpleNamespace(name="Power Pack 1"), start, end)
+    assert calls == [("window", "Power Pack 1", start, end)]
+
+
+def test_the_load_profile_counts_averaged_samples_for_as_long_as_they_stand():
+    rows = [{"t": START + timedelta(seconds=120 * i), "load": 55.0, "power": 700.0, "step_s": 120.0} for i in range(10)]
+    profile = power_plant.load_profile(rows, 5.0)
+    assert profile["average_pct"] == 55.0 and profile["observed_s"] == 9 * 120 + 5

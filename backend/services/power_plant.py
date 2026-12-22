@@ -1017,8 +1017,7 @@ LOAD_BUCKETS = [(0, 5), (5, 10), (10, 20), (20, 30), (30, 40), (40, 50),
 def _generator_rows(db: Session, device: ModbusDevice, start: datetime, end: datetime):
     """This generator's recorded samples over a window, by device, newest last."""
     from services.timescale import TimescaleWrapper
-    hours = max(0.1, (end - start).total_seconds() / 3600.0)
-    rows = TimescaleWrapper().query_device_range(device.name, f"-{hours:.4f}h", "modbus") or []
+    rows = TimescaleWrapper().query_device_window(device.name, start, end) or []
     out = []
     for row in rows:
         stamp = row.get("time")
@@ -1033,6 +1032,7 @@ def _generator_rows(db: Session, device: ModbusDevice, start: datetime, end: dat
             "t": when,
             "load": _number(row.get("generator_load_pct")),
             "power": _number(row.get("active_power_kw")),
+            "step_s": (row.get("_interval_ms") or 0) / 1000.0,      # longer windows arrive as averages over this long
         })
     out.sort(key=lambda item: item["t"])
     return out
@@ -1052,7 +1052,7 @@ def load_profile(rows, sample_gap_s: float) -> Dict[str, Any]:
             continue
         nxt = rows[index + 1]["t"] if index + 1 < len(rows) else None
         span = (nxt - row["t"]).total_seconds() if nxt else sample_gap_s
-        span = min(max(span, 0.0), sample_gap_s * 3)
+        span = min(max(span, 0.0), max(sample_gap_s * 3, row.get("step_s") or 0.0))
         if span <= 0:
             continue
         total_s += span
@@ -1116,7 +1116,7 @@ def energy_by_activity(db: Session, rows, start: datetime, end: datetime) -> Dic
             continue
         nxt = rows[index + 1]["t"] if index + 1 < len(rows) else None
         span = (nxt - row["t"]).total_seconds() if nxt else 0.0
-        if span <= 0 or span > 60:
+        if span <= 0 or span > max(60, 1.5 * (row.get("step_s") or 0.0)):
             continue
         kwh = power * span / 3600.0
         stamp = row["t"].timestamp()
