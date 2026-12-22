@@ -127,14 +127,14 @@ Python backend `18000`, Go server `8081` (nginx without it), launcher control `1
 |---|---|---|
 | Telemetry core | `timescale.py`, `telemetry_contract.py`, `analytics.py`, `websocket_server.py` | Reads TimescaleDB, field registry + unit conversion + quality, 1 s WebSocket broadcast |
 | Collector config | `telegraf_sync.py`, `modbus_config.py` | Generates `data/telegraf.conf` from the DB register map; DAQ-10 CRUD |
-| PLC commands (off by default) | `plc_write_policy.py` (★ the rules), `modbus_router.py`, `modbus_control.py` | The only path that can send a value to a PLC |
-| Rig Analytics | `drilling_analytics.py` (classifier, KPIs), `drilling_analytics_api.py` (★ 3 100 lines, every `/analytics/*` endpoint, caching, alert engine thread) | Operation classification, ROP/connections/NPT, caching, CSV export |
+| PLC commands (off by default) | `server/commands.go`; without the Go server `plc_write_policy.py`, `modbus_router.py`, `modbus_control.py` | The only path that can send a value to a PLC |
+| Rig Analytics | `drilling_analytics.py` (classifier, KPIs), `drilling_analytics_api.py` (★ 3 100 lines, every `/analytics/*` endpoint, caching, alert engine thread) | Operation classification, ROP/connections/NPT, caching, CSV export. For the real rig `/analytics/drilling` and `/analytics/current` are answered by `server/analytics.go` with the Rust engine |
 | Alerts | `alerts.py` (pure rules + lifecycle), `alerts_store.py` (DB events) | Operational alerts; **off until approved values are entered** |
 | Analytics pages | `drilling_perf.py`, `rig_performance.py`, `overview.py`, `predictive.py`, `drillstring.py`, `wellbore_intel.py`, `hydraulics.py`, `sheets.py`, `analytics_health.py`, `data_status.py` | One module per analytics screen |
 | Wells & programme | `wells.py`, `well_mgmt.py`, `well_gto.py`, `wellbore.py`, `programme_schema.py` | Well records, sections, targets, GTO programme |
 | Assistant (local AI) | `assistant*.py`, `requirements_catalog.py` | "Ask DrillBit Twin" panel, evidence-backed answers |
 | WITSML / ETP | `witsml_*.py`, `etp*.py` (~25 files, dev + prod split) | 1.4.1.1 SOAP and 2.1/ETP export, grants, change feed |
-| Platform | `preferences.py`, `messages.py`, `cameras.py`, `edge_sync.py`, `sync_agent.py`, `export.py`, `isolated_app_mode.py`, `demo_source.py` | Settings, central messaging, cameras, edge→central sync, demo data |
+| Platform | `preferences.py`, `messages.py`, `cameras.py`, `edge_sync.py`, `sync_agent.py`, `export.py`, `isolated_app_mode.py`, `demo_source.py` | Settings, central messaging, cameras, edge→central sync, demo data. With the Go server, `server/uplink.go` does the sync and `sync_agent.py` rests |
 
 `demo_source.py` is kept **completely separate** from live data: demo alerts and history never mix
 with real operational ones.

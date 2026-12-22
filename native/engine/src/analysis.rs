@@ -3,7 +3,7 @@
 
 use crate::py::{g, max, mean, median, num, number, opt, pct, r, r2, round, sorted, sum, Config, Opt};
 use crate::samples::{Counts, Row, Sig, SIGNALS};
-use crate::states::{classify, current, label, runs, spans, Op, Operations, State};
+use crate::states::{classify, current, label, runs, spans, Op, Operations};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -379,7 +379,6 @@ pub struct Analysis {
     /// The samples of the period exactly as classified, with one operation and one state each.
     pub rows: Vec<Row>,
     pub ops: Vec<Op>,
-    pub states: Vec<State>,
     pub cfg: Config,
 }
 
@@ -437,7 +436,7 @@ pub fn analyse(input: Input) -> Analysis {
         let rest = json!({"quality": quality, "segments": [], "operation_totals": [], "current": null, "rop": null, "connections": {"items": []},
             "trips": {"items": []}, "mud": null, "events": [], "series": {"t": []}});
         join(&mut result, rest);
-        return Analysis { result, rows, ops: Vec::new(), states: Vec::new(), cfg };
+        return Analysis { result, rows, ops: Vec::new(), cfg };
     };
     states.drain(..k0);
     ops.drain(..k0);
@@ -540,7 +539,7 @@ pub fn analyse(input: Input) -> Analysis {
         "trips": {"items": trips}, "mud": mud, "events": events, "series": chart(&rows, &lines, start, stop, gap, 600),
         "latest": latest, "latest_t": last.t,
     }));
-    Analysis { result, rows, ops, states, cfg }
+    Analysis { result, rows, ops, cfg }
 }
 
 /// Adds the entries of `more` to `into`.

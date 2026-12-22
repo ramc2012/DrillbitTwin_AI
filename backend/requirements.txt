@@ -11,11 +11,11 @@ pandas
 influxdb-client
 pymodbus
 lxml
-requests-ntlm
 python-dotenv
 python-multipart
-xmltodict
 websockets
 avro==1.12.1
 python-socketio[client]
 aiohttp
+asyncua
+pypdf

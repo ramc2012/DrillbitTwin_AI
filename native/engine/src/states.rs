@@ -104,7 +104,6 @@ pub struct State {
     pub off_bottom: Opt,
     pub vel: Opt,
     pub moving: Option<bool>,
-    pub rotating: Option<bool>,
     pub circulating: Option<bool>,
     pub below_hole: bool,
     pub in_slips: Option<bool>,
@@ -197,7 +196,7 @@ pub fn states(rows: &[Row], cfg: &Config) -> Vec<State> {
             Some(false) if moves => if turns || yes { Op::Reaming } else { Op::Moving },
             Some(false) => if yes { Op::Circulating } else if turns { Op::Reaming } else { Op::Stationary },
         };
-        State { op, off_bottom, vel, moving, rotating: turning, circulating: circ, below_hole: below, in_slips: slips[i], frozen: frozen[i] }
+        State { op, off_bottom, vel, moving, circulating: circ, below_hole: below, in_slips: slips[i], frozen: frozen[i] }
     }).collect()
 }
 
