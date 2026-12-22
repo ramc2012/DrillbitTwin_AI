@@ -3,7 +3,12 @@
 //!
 //! Frames, both ways: length (u32, little endian, counts what follows), request number (u32), kind (u8), content.
 
+mod analysis;
 mod calls;
+mod config;
+mod py;
+mod samples;
+mod states;
 
 use drillbit_history::{Aggregator, Mode};
 use serde_json::Value;

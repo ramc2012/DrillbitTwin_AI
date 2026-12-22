@@ -1,0 +1,91 @@
+// Settings of the drilling analysis and their defaults. null = never assumed: the result says so until someone enters it.
+{
+  // state detection (hysteresis: *_on to enter, *_off to leave)
+    "on_bottom_enter_m": 0.5,
+    "on_bottom_exit_m": 1.5,
+    "bit_below_hole_tol_m": 0.5,  // bit deeper than hole depth by more than this = invalid depth pair (state Unknown)
+    "rpm_on": 10.0, "rpm_off": 5.0,
+    "spm_on": 10.0, "spm_off": 5.0,
+    "flow_on": 50.0, "flow_off": 25.0,
+    "spp_on": 300.0, "spp_off": 150.0,
+    "wob_on": 1.0, "wob_off": 0.5,
+    "bit_move_mpm": 3.0,  // bit speed above this (m/min) starts "moving"
+    "bit_move_off_mpm": 1.5,  // ... and below this it stops (hysteresis)
+    "state_hold_s": 5.0,  // a single missing reading keeps the last on/off state for up to this long
+    "classify_lookback_s": 0.0,  // extra history classified before the window (set by the API) so edge events match across pages
+    "kpi_min_classified_pct": 80.0,  // efficiency KPIs need at least this share of the window classified (not unknown / no data)
+    "bit_stuck_s": 300.0,  // bit depth constant this long while the block moves and the string is out of slips = frozen bit depth
+    "min_state_s": 20.0,  // shorter state runs are merged into neighbours
+    "gap_s": 30.0,  // no samples for longer than this = data gap
+  // connections
+    "connection_min_s": 45.0,
+    "connection_max_s": 2700.0,
+    "connection_max_offbottom_m": 40.0,
+    "connection_target_min": null,  // engineering target; never assumed
+    "connection_circ_split_s": 300.0,  // leading circulation/reaming at least this long is not counted as connection time
+  // trips
+    "trip_offbottom_m": 60.0,
+    "trip_min_s": 600.0,
+    "stand_length_m": 28.0,
+    "long_stationary_s": 1800.0,
+  // depth / ROP validation
+    "max_rop_mph": 250.0,
+    "depth_reset_m": 1.0,
+    "rop_bin_m": 1.0,
+  // slips (phases are only reported when one of these is configured)
+    "slips_in_codes": null,  // e.g. [0]
+    "slips_hookload_t": null,  // hook load below this = in slips
+  // mud
+    "active_tanks": ["tank1", "tank2", "tank3"],
+    "volume_window_min": 10.0,
+    "volume_change_m3": 1.0,
+  // MSE (disabled until both are set and torque units are confirmed)
+    "bit_diameter_in": null,
+    "torque_unit": null,  // "kNm" | "daNm" | "Nm" | "ft-lbf"
+  // hole cleaning inputs (assumed cuttings size/density must be entered by the engineer)
+    "cuttings_ds_in": null, "cuttings_sg": null,
+  // approved limits for wellbore indicator levels (no level is shown without a limit)
+    "frac_margin_min_sg": null, "overbalance_min_sg": null, "spp_change_max_pct": null,
+    "torque_change_max_pct": null, "drag_max_t": null, "cuttings_max_pct": null, "av_min_mps": null,
+  // drillstring: limits and torque & drag model inputs (never assumed)
+    "torque_limit_knm": null, "trip_speed_limit_mps": null, "trip_speed_target_mps": null, "trip_rate_target_mph": null,
+  // predictive (page 6): anomaly detection settings, extra limits and cost inputs (limits / costs never assumed)
+    "anomaly_z_watch": 3.0, "anomaly_z_crit": 5.0, "anomaly_z_clear": 2.0, "anomaly_persist_s": 60.0, "anomaly_baseline_min": 30.0,
+    "anomaly_guard_s": 90.0, "forecast_horizon_min": 60.0, "optimization_goal": null, "hookload_limit_t": null, "spp_limit_psi": null,
+    "cost_per_day": null, "cost_currency": null, "fuel_l_per_day": null,
+  // analytics health (page 7): data-quality rules and comparison tolerances
+    "health_expected_interval_s": 0.5, "health_stale_s": 60.0, "health_stuck_s": 600.0, "health_spike_z": 8.0,
+    "acc_tol_flow_pct": 5.0, "acc_tol_block_t": 2.0, "acc_tol_depth_m": 1.0, "acc_tol_rop_pct": 15.0, "acc_tol_spp_pct": 10.0, "acc_tol_td_pct": 10.0,
+    "ff_open": null, "ff_cased": null, "block_weight_t": null,
+  // wellbore intelligence (page 3): return-flow paddle calibration, flow-balance processing, section targets, risk matrix method
+    "flow_out_cal": null,  // [[paddle %, gpm], ...] verified calibration table; None = paddle % only (not compared with flow in)
+    "flow_out_cal_ref": null,  // calibration certificate / date / by
+    "flow_balance_lag_s": 30.0, "flow_balance_steady_s": 120.0, "flow_balance_tol_pct": null,
+    "section_targets": {},
+  // drilling performance (page 2): dysfunction indicator processing and approved thresholds (thresholds never assumed)
+    "dysf_window_s": 30.0, "dysf_max_interval_s": 1.0, "dysf_persist_windows": 2.0,
+    "ssi_watch": null, "ssi_alert": null, "tqosc_watch": null, "tqosc_alert": null, "vib_watch": null, "vib_alert": null,
+    "surge_watch": null, "surge_alert": null, "flowinst_watch": null, "flowinst_alert": null,
+    "doc_min_mmrev": null, "doc_max_mmrev": null,
+  // well management / sheets
+    "vs_azimuth_deg": null,  // vertical-section azimuth (deg, same north reference as the surveys)
+    "trip_pipe_fill": null,  // "open" (pipe fills / drains: steel displacement) | "closed" (float or wet: closed-end) - stated assumption for trip sheets
+    "flowback_window_min": 10.0, "flowback_min_events": 5.0,
+    "trip_dev_watch_m3": null, "trip_dev_alert_m3": null,  // trip-sheet cumulative deviation thresholds (m3) - never assumed
+    "trip_tank_step_m3": 0.5,  // a trip-tank step larger than this within one sample is treated as a refill / transfer, not hole fill
+    "unit_verification": {},  // {"wob": {"by", "reference", "date"}, ...} engineering confirmation of tag units / scaling
+    "risk_matrix": null,  // {"likelihood_bands": [b1, b2, b3], "consequence": {"loss"|"influx"|"packoff"|"stuck": Low|Moderate|High|Critical}, "reference": str}
+  // sensor plausibility warnings on Rig Analytics pages (off until approved values are entered; units as shown on the live pages)
+    "warn_wob_over_hookload_t": null, "warn_wob_offbottom_t": null, "warn_wob_offbottom_m": null,
+    "warn_return_zero_flow_lpm": null, "warn_return_zero_s": null,
+  // operational alerts (Drilling Overview): approved thresholds - never assumed - and method settings
+    "trip_speed_limit_out_mps": null, "trip_speed_limit_in_mps": null,
+    "alert_spp_rise_pct": null, "alert_spp_fall_pct": null, "alert_spp_include_drilling": null,
+    "alert_pit_change_m3": null, "alert_pit_window_min": null,
+    "alert_overpull_t": null, "alert_overpull_crit_t": null, "alert_slackoff_t": null, "alert_slackoff_crit_t": null,
+    "alert_fresh_s": 30.0, "alert_pump_steady_pct": 3.0, "alert_pump_steady_s": 120.0, "alert_spp_baseline_min": 10.0,
+    "alert_settle_s": 120.0, "alert_baseline_stands": 5.0, "alert_accel_skip_s": 5.0, "alert_cooldown_s": 300.0,
+    "alert_rules": {},  // {rule_id: {"enabled", "approved_by", "reference", "instruction", "escalate_after_s"}}
+  // targets (engineering references; never invented)
+    "targets": {}
+}

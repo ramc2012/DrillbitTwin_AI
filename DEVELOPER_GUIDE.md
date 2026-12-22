@@ -174,13 +174,6 @@ cd backend
 `pytest` on its own, from `backend/`, runs everything; `tests/conftest.py` supplies a throw-away database.
 WITSML `check_*.py` files are manual trial scripts, not pytest suites.
 
-**Frontend tests** (plain Node, no test runner):
-
-```bat
-cd frontend
-..\runtime\node\node.exe tests\drillingOverviewModel.test.mjs
-```
-
 **Rebuilding the UI:**
 
 ```bat
