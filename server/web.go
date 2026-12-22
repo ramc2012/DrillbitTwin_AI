@@ -98,6 +98,9 @@ func (a *app) handle(pattern string, need access, fn func(*request) (any, error)
 			_, _ = w.Write(v.body)
 		case created:
 			reply(w, r, 201, v.body)
+		case prepared:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(v)
 		case noContent:
 			w.WriteHeader(204)
 		case handled:

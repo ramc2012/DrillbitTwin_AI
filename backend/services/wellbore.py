@@ -257,7 +257,7 @@ def build(rows: List[Dict[str, Any]], ops: List[str], records: List[Dict[str, An
          "evidence": f"ROP {st['rop_mph']} m/hr, transport ratio {cur.get('transport_ratio')}"},
         {"name": "Open-hole annular velocity", "value": cur.get("va_openhole_mps"), "unit": "m/s", "limit": lim.get("av_min_mps"),
          "level": _level(cur.get("va_openhole_mps"), lim.get("av_min_mps")), "relates_to": "Hole cleaning",
-         "evidence": f"Flow {st['q_gpm']} gpm, hole {st['hole_in']} in"},
+         "evidence": f"Flow {'unknown' if st['q_gpm'] is None else format(st['q_gpm'], '.0f')} gpm, hole {st['hole_in']} in"},
     ]
     inputs = {
         "mud_check": {"t": mud["event_time"], **mud["payload"], "simulated": mud.get("source") == "demo"} if mud else None,

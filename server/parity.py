@@ -426,6 +426,64 @@ def go(do):
     return do("GET", "/modbus-config/", None, T.viewer)[2] != "uvicorn"
 
 
+ANALYTICS_MASK = MASK - {"id", "created_at", "updated_at", "to", "from"} | {"computed_at", "served_at", "compute_ms", "request_ms", "db_error", "since"}
+
+
+def real_records(do):
+    """A real well with a full set of records, entered through the backend; returns what removes it again."""
+    was = do("GET", "/analytics/source", None, T.admin)[1]["source"]["mode"]
+    do("PUT", "/analytics/source", {"mode": "real", "confirm": True}, T.admin)
+    source = do("GET", "/analytics/source", None, T.admin)[1]
+    well, start, now, made = source["default_well"], source["wells"][0]["start"], time.time(), []
+
+    def add(kind, ago, md, **payload):
+        status, body, _ = do("POST", "/analytics/records", {"kind": kind, "well": well, "event_time": now - ago, "md": md, "payload": payload}, T.admin)
+        if status != 200:
+            sys.exit(f"record {kind}: {status} {body}")
+        made.append(body["id"])
+    add("equipment", 9 * 86400, 500, bit_run=1, bit_size_in=12.25, bit_type="PDC")
+    add("equipment", 7200, 1500, bit_run=2, bit_size_in=8.5, bit_type="PDC", nozzles="3x16", mud_motor=True, components=[
+        {"name": "PDC bit", "kind": "bit", "od_in": 8.5, "length_m": 0.3}, {"name": "Motor", "kind": "motor", "od_in": 6.75, "length_m": 8.5, "weight_kgpm": 140},
+        {"name": "Collar", "kind": "dc", "od_in": 6.5, "id_in": 2.8125, "length_m": 54, "weight_kgpm": 137}, {"name": "HWDP", "kind": "hwdp", "od_in": 5, "id_in": 3, "length_m": 110, "weight_kgpm": 73}])
+    add("casing", 8 * 86400, 1000, name="9 5/8 in", status="installed", od_in=9.625, id_in=8.681, top_md=0)
+    add("mud_check", 3 * 3600, 1500, mud_weight_sg=1.3, pv_cp=16, yp_lb100ft2=22, fann_600=54, fann_300=38, fann_200=31, fann_100=22, fann_6=8, fann_3=6)
+    for i, md in enumerate((0, 600, 1200, 1500)):
+        add("survey", 7 * 86400 - i, md, inc=md / 60, azi=200 + md / 100, north_ref="Grid")
+    add("rig_equipment", 9 * 86400, None, block_weight_t=18, pump_rating_psi=5000, top_drive_torque_knm=50, hook_rating_t=350, pumps=[{"liner_in": 6.5, "stroke_in": 12, "efficiency_pct": 95}] * 2)
+    add("benchmark", 9 * 86400, None, metric="connection_s", value=420, hole="any", approval="approved", source="parity")
+    add("event", 5400, 1400, category="NPT", reason="Pump", duration_s=3000)
+    add("event", 1200, 1400, category="NOTE", text="note")
+    return was, made, well, now, start
+
+
+@group
+def analytics():
+    do = lambda *a: call(PY, *a)  # noqa: E731
+    saved = do("GET", "/analytics/config", None, T.admin)
+    was, made, well, now, _start = real_records(do)
+    try:
+        do("PUT", "/analytics/config", {"torque_unit": "kNm", "unit_verification": {"wob": "test", "rpm": "test"}, "spm_on": 12}, T.admin)
+        iso = lambda t: urllib.parse.quote(time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t)))  # noqa: E731
+        period = lambda ago, long: f"start={iso(now - ago)}&stop={iso(now - ago + long)}"  # noqa: E731
+        end = float(os.environ.get("NEWEST_T") or now)
+        for path in ("/analytics/current", "/analytics/drilling"):
+            both("GET", path)
+            both("GET", f"{path}?range=-5y", token=T.viewer)
+            both("GET", f"{path}?well=demo:1", token=T.viewer)
+            both("GET", f"{path}?well=well:999999&range=-15m", token=T.viewer, mask=LIVE)
+        for bad in ("start=x&stop=y", "start=2026-12-01&stop=2026-12-02", f"start={iso(now)}&stop={iso(now - 60)}", f"start={iso(now - 40 * 86400)}&stop={iso(now)}"):
+            both("GET", f"/analytics/drilling?{bad}", token=T.viewer)
+        for ago, long in ((3600, 3000), (3 * 3600, 7000), (8 * 3600, 6 * 3600), (26 * 3600, 24 * 3600), (60 * 3600, 48 * 3600), (20 * 86400, 86400)):
+            both("GET", f"/analytics/drilling?{period(ago + now - end, long)}", token=T.viewer, mask=ANALYTICS_MASK, near=0.0101)
+    finally:
+        for i in made:
+            do("POST", f"/analytics/records/{i}/void", {"reason": "comparison finished"}, T.admin)
+        do("PUT", "/analytics/source", {"mode": was, "confirm": True}, T.admin)
+
+
+LIVE = ANALYTICS_MASK | {"start", "stop", "server_time"}
+
+
 @group
 def commands():
     """Needs PLC_WRITES_ENABLED=1 and MANAGER_PIN=2468 in both, and PLC=port,port of two stand-in PLCs. Never a real one."""

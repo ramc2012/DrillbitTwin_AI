@@ -265,6 +265,7 @@ type window struct {
 	start, stop         time.Time
 	fields              []string // empty = every field
 	points              int
+	having              []string // only samples that hold at least one of these fields
 }
 
 func (w window) seconds() float64 { return w.stop.Sub(w.start).Seconds() }
@@ -286,6 +287,13 @@ func (w window) literals() string {
 	sql := "time >= " + literal(w.start.UTC().Format(historyTimeFormat)) + " AND time <= " + literal(w.stop.UTC().Format(historyTimeFormat))
 	if w.device != "" {
 		sql += " AND tags->>'device_name' = " + literal(w.device)
+	}
+	if len(w.having) > 0 {
+		names := make([]string, len(w.having))
+		for i, name := range w.having {
+			names[i] = literal(name)
+		}
+		sql += " AND fields ?| ARRAY[" + strings.Join(names, ",") + "]"
 	}
 	return sql
 }
@@ -372,7 +380,7 @@ func (s *store) averages(ctx context.Context, w window, bucket int) (map[int64]M
 		}
 		row[name] = round(v, 2)
 	}
-	err := s.engine.history(ctx, s.db, w, bucket, false, func(epoch int64, name string, n []float64) { add(epoch, name, n[0]) })
+	err := s.engine.history(ctx, s.db, w, bucket, "average", func(epoch int64, name string, n []float64) { add(epoch, name, n[0]) })
 	if err == nil {
 		return found, nil
 	}
@@ -505,7 +513,7 @@ func (s *store) envelope(ctx context.Context, w window, bucket int) (map[string]
 		return nil, fail(422, "The start must be before the stop")
 	}
 	out := map[string][]extremes{}
-	err := s.engine.history(ctx, s.db, w, bucket, true, func(epoch int64, name string, n []float64) {
+	err := s.engine.history(ctx, s.db, w, bucket, "envelope", func(epoch int64, name string, n []float64) {
 		out[name] = append(out[name], extremes{epoch, n[0], n[1], n[2], n[3], n[4], n[5]})
 	})
 	if err == nil {

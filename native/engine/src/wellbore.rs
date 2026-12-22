@@ -183,7 +183,7 @@ pub fn build(rows: &[Row], ops: &[Op], records: &[Value], programme: &Value, cfg
         ind("Cuttings concentration", opt(cuttings), "%", "cuttings_max_pct", lvl(cuttings, "cuttings_max_pct", false), "Pack-off / hole cleaning",
             format!("ROP {} m/hr, transport ratio {}", shown(st.rop), shown(cur["transport_ratio"].as_f64()))),
         ind("Open-hole annular velocity", opt(av), "m/s", "av_min_mps", lvl(av, "av_min_mps", true), "Hole cleaning",
-            format!("Flow {} gpm, hole {} in", shown(st.q), shown(st.hole))),
+            format!("Flow {} gpm, hole {} in", st.q.map_or("unknown".into(), |q| format!("{q:.0}")), shown(st.hole))),
     ]);
     let entered = |rec: Option<&Value>| rec.map_or(Value::Null, |rec| {
         let mut v = json!({"t": opt(time(rec))});

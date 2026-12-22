@@ -210,7 +210,7 @@ func (p *pieces) flush() error {
 }
 
 // history streams the window's samples from PostgreSQL to the engine and reports its buckets in time order.
-func (e *engine) history(ctx context.Context, db *pgxpool.Pool, w window, bucket int, envelope bool, each func(int64, string, []float64)) error {
+func (e *engine) history(ctx context.Context, db *pgxpool.Pool, w window, bucket int, mode string, each func(int64, string, []float64)) error {
 	if e.path == "" {
 		return errNoEngine
 	}
@@ -218,7 +218,7 @@ func (e *engine) history(ctx context.Context, db *pgxpool.Pool, w window, bucket
 	if err != nil {
 		return err
 	}
-	settings, _ := toJSON(M{"envelope": envelope, "bucket": bucket, "only": w.fields, "discrete": codeNames})
+	settings, _ := toJSON(M{"mode": mode, "bucket": bucket, "only": w.fields, "discrete": codeNames})
 	out := &pieces{send: send}
 	if err = send(frameHistory, settings); err == nil {
 		var conn *pgxpool.Conn

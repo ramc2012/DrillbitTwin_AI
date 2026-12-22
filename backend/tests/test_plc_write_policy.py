@@ -220,7 +220,7 @@ def test_roles_have_one_spelling(raw):
 
 def test_no_password_or_test_file_encoding_regression():
     root = os.path.join(os.path.dirname(__file__), "..", "..")
-    for path in ("backend/seed_users.py", "frontend/src/App.jsx", "verify_windows.py"):
+    for path in ("backend/seed_users.py", "frontend/src/App.tsx", "verify_windows.py"):
         with open(os.path.join(root, path), encoding="utf-8") as handle:
             text = handle.read()
         assert "operator123" not in text and "Ongc@" not in text, path

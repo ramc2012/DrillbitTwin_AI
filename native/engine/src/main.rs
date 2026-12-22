@@ -71,7 +71,11 @@ fn history(settings: &[u8], pieces: Receiver<Piece>) -> Option<Result<Vec<u8>, S
             Ok(v) => v,
             Err(e) => return Some(Err(e.to_string())),
         };
-        let mode = if v["envelope"].as_bool().unwrap_or(false) { Mode::Envelope } else { Mode::Average };
+        let mode = match v["mode"].as_str() {
+            Some("envelope") => Mode::Envelope,
+            Some("counted") => Mode::Counted,
+            _ => Mode::Average,
+        };
         let only = names(&v["only"]);
         let mut work = Aggregator::new(mode, v["bucket"].as_i64().unwrap_or(0).max(1), if only.is_empty() { None } else { Some(only) }, names(&v["discrete"]));
         loop {

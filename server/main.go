@@ -36,6 +36,7 @@ type app struct {
 	latest      latestCache
 	plant       plantJob
 	camerasWork *cameraWork
+	pages       pageCache
 	collecting  sync.Mutex // one writer of the collector's configuration at a time
 }
 
@@ -83,6 +84,7 @@ func newApp(db *pgxpool.Pool, secret, backend string) *app {
 	a.deviceRoutes()
 	a.commands()
 	a.cameras()
+	a.analyticsRoutes()
 	return a
 }
 

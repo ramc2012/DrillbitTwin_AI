@@ -33,6 +33,9 @@ pub enum Error {
 pub enum Mode {
     Average,
     Envelope,
+    /// The average (or the last number of a code field) with how many numbers are behind it. A line with an empty name
+    /// counts the bucket's samples.
+    Counted,
 }
 
 #[derive(Clone, Copy)]
@@ -93,13 +96,14 @@ pub struct Aggregator {
 
 impl Aggregator {
     pub fn new(mode: Mode, bucket_s: i64, only: Option<Vec<Vec<u8>>>, discrete: Vec<Vec<u8>>) -> Self {
+        let total = Field { name: Vec::new(), wanted: true, discrete: false };
         Aggregator {
             mode,
             bucket_us: bucket_s.max(1) * MICROS,
             only,
             discrete,
             copy: Copy::default(),
-            fields: Vec::new(),
+            fields: if mode == Mode::Counted { vec![total] } else { Vec::new() },
             index: HashMap::new(),
             order: Vec::new(),
             buckets: HashMap::new(),
@@ -153,7 +157,13 @@ impl Aggregator {
                 self.buckets.remove(&bucket).unwrap_or_default()
             }
         };
-        let numbers_only = self.mode == Mode::Envelope;
+        let numbers_only = self.mode != Mode::Average;
+        if self.mode == Mode::Counted {
+            if cells.is_empty() {
+                cells.push(Cell::EMPTY);
+            }
+            cells[0].add(t, Some(0.0), true);
+        }
         let result = json::each(document, |position, name, value| {
             let i = self.field(position, name);
             if self.fields[i].wanted {
@@ -190,6 +200,14 @@ impl Aggregator {
                             return Err(Error::Range);
                         }
                         writeln!(out, "{b}\t{}\t{v:?}", names[i])
+                    }
+                    Mode::Counted => {
+                        let (true, Some(last)) = (c.n > 0, c.last) else { continue };
+                        let v = if self.fields[i].discrete { last } else { c.sum / c.n as f64 };
+                        if !v.is_finite() {
+                            return Err(Error::Range);
+                        }
+                        writeln!(out, "{b}\t{}\t{v:?}\t{}", names[i], c.n)
                     }
                     Mode::Envelope => {
                         let (true, Some(last)) = (c.n > 0, c.last) else { continue };
