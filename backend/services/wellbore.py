@@ -212,7 +212,7 @@ def build(rows: List[Dict[str, Any]], ops: List[str], records: List[Dict[str, An
         series.append(item)
     # ---- pumps
     pumps = []
-    eqp = (eq or {}).get("payload") or {}
+    eqp = st["string"]   # rig-equipment pump specifications first, then those in the bit record
     for key, name in (("spm1", "Pump 1"), ("spm2", "Pump 2")):
         spm = rows[-1].get(key)
         out = _pump_output(eqp, spm)
@@ -222,7 +222,7 @@ def build(rows: List[Dict[str, Any]], ops: List[str], records: List[Dict[str, An
     flow_meter = rows[-1].get("flow_in")
     pump_check = {"calculated_gpm": round(total_out, 0) if total_out is not None else None, "flow_meter_gpm": flow_meter,
                   "difference_pct": round(100 * (flow_meter - total_out) / total_out, 1) if (total_out and flow_meter is not None) else None,
-                  "basis": "SPM x 0.0102 x liner^2 x stroke x efficiency (bit/BHA record)" if total_out is not None else "liner size, stroke and efficiency not recorded"}
+                  "basis": "SPM x 0.0102 x liner^2 x stroke x efficiency (rig equipment or bit/BHA record)" if total_out is not None else "liner size, stroke and efficiency not recorded"}
     # ---- rule-based indicators
     steady = lambda r: (r.get("flow_in") or 0) > (cfg.get("flow_on") or 50)  # noqa: E731
     spp_chg, n1, n2 = _change(rows, "spp", 1800, steady)

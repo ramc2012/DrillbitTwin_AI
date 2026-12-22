@@ -6,9 +6,13 @@
 mod analysis;
 mod calls;
 mod config;
+mod drillstring;
+mod hydraulics;
 mod py;
+mod records;
 mod samples;
 mod states;
+mod wellbore;
 
 use drillbit_history::{Aggregator, Mode};
 use serde_json::Value;

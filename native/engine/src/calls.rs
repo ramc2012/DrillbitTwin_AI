@@ -3,7 +3,7 @@
 use crate::analysis::{self, join, Input};
 use crate::py::{number, Config};
 use crate::samples::{self, Sig};
-use crate::{config, states};
+use crate::{config, drillstring, records, states, wellbore};
 use serde_json::{json, Map, Value};
 
 fn input(v: &Value) -> Result<Input, String> {
@@ -35,6 +35,9 @@ fn drilling(v: &Value) -> Result<Value, String> {
         "stats": if none { json!({}) } else { analysis::signal_stats(&a.rows) },
         "trend_deviations": analysis::trend_deviations(&a.rows, &a.ops, &TRENDS),
     }));
+    let known = v["records"].as_array().map_or(&[][..], Vec::as_slice);
+    out["wellbore"] = wellbore::build(&a.rows, &a.ops, known, &v["programme"], &a.cfg, &out);
+    out["drillstring"] = drillstring::build(&a.rows, &a.ops, known, &v["programme"], &a.cfg, &out);
     Ok(out)
 }
 
@@ -44,6 +47,7 @@ pub fn call(name: &str, v: Value) -> Result<Value, String> {
         "config" => Ok(config::merged(&v).0.into()),
         "current" => Ok(analysis::current_only(input(&v)?)),
         "drilling" => drilling(&v),
+        "rheology" => Ok(records::rheology(&v).map_or(json!({"available": false}), |r| r.describe())),
         "daily_depth" => Ok(analysis::daily_depth(&samples::rows(&v["rows"])?, number(&v["offset_s"]).unwrap_or(0.0))),
         _ => Err(format!("no calculation named {name}")),
     }

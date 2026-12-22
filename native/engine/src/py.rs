@@ -121,6 +121,26 @@ pub fn text_or_null(v: &Value, limit: usize) -> Value {
     if t.is_empty() { Value::Null } else { t.into() }
 }
 
+/// A number as text with at least one decimal, "None" when missing.
+pub fn shown(v: Opt) -> String {
+    v.map_or("None".into(), |v| format!("{v:?}"))
+}
+
+/// A recorded value as text; a missing one gives `missing`.
+pub fn say(v: Option<&Value>, missing: &str) -> String {
+    match v {
+        None => missing.into(),
+        Some(Value::Null) => "None".into(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Newest first; entries of the same time keep their order.
+pub fn newest_first(list: &mut [Value]) {
+    list.sort_by(|a, b| b["t"].as_f64().unwrap_or(0.0).total_cmp(&a["t"].as_f64().unwrap_or(0.0)));
+}
+
 /// The analysis settings.
 #[derive(Clone)]
 pub struct Config(pub Map<String, Value>);
