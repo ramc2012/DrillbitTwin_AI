@@ -90,6 +90,22 @@ def _naive_utc(moment: datetime) -> datetime:
     return moment
 
 
+def _moment(value) -> Optional[datetime]:
+    """The time of a stored row. The history layer hands times over as ISO text."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return _naive_utc(value) if isinstance(value, datetime) else None
+
+
+def _window_rows(device: ModbusDevice, hours: float) -> List[Dict[str, Any]]:
+    from services.timescale import TimescaleWrapper
+    now = datetime.now(timezone.utc)
+    return TimescaleWrapper().query_device_window(device.name, now - timedelta(hours=hours), now) or []
+
+
 def _preference(db: Session, key: str, fallback: float) -> float:
     row = db.query(SystemPreference).filter(SystemPreference.key == key).first()
     if not row or row.value in (None, ""):
@@ -143,10 +159,10 @@ def read_skid(db: Session, device: ModbusDevice, influx=None) -> Dict[str, Any]:
         influx = TimescaleWrapper()
     raw = influx.query_device_latest(device.name, "modbus") or {}
 
-    sample_at = raw.get("time") or raw.get("_time")
+    sample_at = _moment(raw.get("time") or raw.get("_time"))
     age_s = None
-    if isinstance(sample_at, datetime):
-        age_s = max(0.0, (_naive_utc(datetime.now(timezone.utc)) - _naive_utc(sample_at)).total_seconds())
+    if sample_at is not None:
+        age_s = max(0.0, (_naive_utc(datetime.now(timezone.utc)) - sample_at).total_seconds())
 
     configured = {r.field_name for r in (device.registers or [])}
     analogue = {}
@@ -169,7 +185,7 @@ def read_skid(db: Session, device: ModbusDevice, influx=None) -> Dict[str, Any]:
             "configured": (prefix + "_open_fb") in configured and (prefix + "_closed_fb") in configured,
         })
 
-    if not raw:
+    if sample_at is None:
         status = "no_data"
     elif age_s is not None and age_s > STALE_AFTER_S:
         status = "stale"
@@ -179,7 +195,7 @@ def read_skid(db: Session, device: ModbusDevice, influx=None) -> Dict[str, Any]:
     return {
         "device": device.name,
         "status": status,
-        "sample_at": sample_at.isoformat() if isinstance(sample_at, datetime) else None,
+        "sample_at": sample_at.isoformat() if sample_at is not None else None,
         "age_s": age_s,
         "analogue": analogue,
         "valves": valves,
@@ -221,17 +237,18 @@ def integrated_volume(rows: List[Dict[str, Any]], field: str = "skid_outlet_mass
     total, samples, skipped_gap_s = 0.0, 0, 0.0
     previous_time, previous_flow = None, None
     for row in rows:
-        moment = row.get("time") or row.get("_time")
+        moment = _moment(row.get("time") or row.get("_time"))
         flow = row.get(field)
-        if not isinstance(moment, datetime) or not isinstance(flow, (int, float)):
+        if moment is None or not isinstance(flow, (int, float)):
             continue
-        moment = _naive_utc(moment)
+        # A longer window arrives as averages; consecutive averages are not a gap.
+        bridged = max(MAX_CREDITED_GAP_S, 1.5 * (row.get("_interval_ms") or 0) / 1000.0)
         samples += 1
         if previous_time is not None and previous_flow is not None:
             elapsed = (moment - previous_time).total_seconds()
-            if 0 < elapsed <= MAX_CREDITED_GAP_S:
+            if 0 < elapsed <= bridged:
                 total += previous_flow * elapsed / 3600.0     # m³/h × h = m³
-            elif elapsed > MAX_CREDITED_GAP_S:
+            elif elapsed > bridged:
                 skipped_gap_s += elapsed
         previous_time, previous_flow = moment, flow
     return {"volume_m3": round(total, 4) if samples else None,
@@ -274,8 +291,7 @@ def totals(hours: float = 24.0, db: Session = Depends(get_db), user: User = Depe
     if device is None:
         return {"configured": False,
                 "detail": "No gas blending skid device is configured in Modbus Configuration."}
-    from services.timescale import TimescaleWrapper
-    rows = TimescaleWrapper().query_device_range(device.name, f"-{hours:.4f}h", "modbus") or []
+    rows = _window_rows(device, hours)
 
     by_counter = counter_volume(rows)
     by_flow = integrated_volume(rows)
@@ -308,15 +324,14 @@ def series(hours: float = 6.0, db: Session = Depends(get_db), user: User = Depen
     device = skid_device(db)
     if device is None:
         return {"configured": False, "points": []}
-    from services.timescale import TimescaleWrapper
-    rows = TimescaleWrapper().query_device_range(device.name, f"-{hours:.4f}h", "modbus") or []
+    rows = _window_rows(device, hours)
     points = []
     for row in rows:
-        moment = row.get("time") or row.get("_time")
-        if not isinstance(moment, datetime):
+        moment = _moment(row.get("time") or row.get("_time"))
+        if moment is None:
             continue
         reading = {name: (row.get(name) if isinstance(row.get(name), (int, float)) else None)
                    for name in ANALOGUE_FIELDS}
-        points.append({"time": _naive_utc(moment).isoformat(), **reading})
+        points.append({"time": moment.isoformat(), **reading})
     return {"configured": True, "device": device.name, "hours": hours,
             "fields": ANALOGUE_FIELDS, "points": points}
