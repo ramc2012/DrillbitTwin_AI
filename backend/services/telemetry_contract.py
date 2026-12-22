@@ -75,6 +75,8 @@ def normalize_quality(row):
 
 def propagate_alias_quality(row):
     quality = row.setdefault("_quality", {})
+    if not quality:                               # recorded history has none
+        return
     for spec in FIELD_REGISTRY.values():
         aliases = spec["source_tags"]
         source = next((key for key in aliases if key in quality), None)

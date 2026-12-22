@@ -12,7 +12,8 @@ import sys
 import threading
 
 logger = logging.getLogger(__name__)
-ABI = 1
+ABI = 2
+MODES = {"average": 0, "envelope": 1, "counted": 2}
 BATCH = 1 << 20
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _NAME = {"win32": "drillbit_history.dll", "darwin": "libdrillbit_history.dylib"}.get(sys.platform, "libdrillbit_history.so")
@@ -83,7 +84,7 @@ class _Sink:
                 raise RuntimeError(f"history engine error {code}")
 
 
-def run(engine, table, start, stop, bucket, fields=None, device_name=None, discrete=(), envelope=False):
+def run(engine, table, start, stop, bucket, fields=None, device_name=None, discrete=(), mode="average"):
     """List of result rows [bucket epoch seconds, field, ...numbers], ordered by bucket, or None to use the SQL."""
     lib = _load()
     if lib is None or engine.dialect.name != "postgresql":
@@ -93,13 +94,16 @@ def run(engine, table, start, stop, bucket, fields=None, device_name=None, discr
         return None
     only = "\n".join(names).encode() if names else None
     codes = "\n".join(discrete).encode()
-    handle = lib.dbh_new(int(envelope), int(bucket), only, len(only or b""), codes, len(codes))
+    handle = lib.dbh_new(MODES[mode], int(bucket), only, len(only or b""), codes, len(codes))
     try:
         sink = _Sink(lib, handle)
         where, params = "time >= %s AND time <= %s", [start, stop]
         if device_name is not None:
             where += " AND tags->>'device_name' = %s"
             params.append(str(device_name))
+        if mode == "counted":                      # its sample count is of the samples that hold one of the fields
+            where += " AND fields ?| %s"
+            params.append(names)
         with engine.connect() as connection:
             with connection.connection.cursor() as cursor:
                 inner = cursor.mogrify(f"SELECT time, fields::jsonb FROM telemetry.{table} WHERE {where}", params).decode()

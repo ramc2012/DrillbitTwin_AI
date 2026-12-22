@@ -254,15 +254,20 @@ unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
 /// Version of this interface. Python refuses a library that does not answer with the number it was written for.
 #[no_mangle]
 pub extern "C" fn dbh_abi() -> i32 {
-    1
+    2
 }
 
 /// # Safety
+/// `mode` is 0 for averages, 1 for the envelope, 2 for averages with counts.
 /// `only` and `discrete` are newline-separated field names of the given lengths (`only` null = every field).
 #[no_mangle]
-pub unsafe extern "C" fn dbh_new(envelope: i32, bucket_s: i64, only: *const u8, only_len: usize, discrete: *const u8, discrete_len: usize) -> *mut Handle {
+pub unsafe extern "C" fn dbh_new(mode: i32, bucket_s: i64, only: *const u8, only_len: usize, discrete: *const u8, discrete_len: usize) -> *mut Handle {
     let only = if only.is_null() { None } else { Some(lines(bytes(only, only_len))) };
-    let mode = if envelope != 0 { Mode::Envelope } else { Mode::Average };
+    let mode = match mode {
+        0 => Mode::Average,
+        1 => Mode::Envelope,
+        _ => Mode::Counted,
+    };
     let engine = Aggregator::new(mode, bucket_s, only, lines(bytes(discrete, discrete_len)));
     Box::into_raw(Box::new(Handle { engine: Some(engine), output: Vec::new() }))
 }

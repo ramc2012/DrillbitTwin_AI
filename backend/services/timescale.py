@@ -268,7 +268,7 @@ class TimescaleWrapper:
         """
         measurement = self._measurement(measurement)
         start, stop = self._utc(start), self._utc(stop)
-        native = native_history.run(engine, measurement, start, stop, bucket, fields, device_name, envelope=True)
+        native = native_history.run(engine, measurement, start, stop, bucket, fields, device_name, mode="envelope")
         if native is not None:
             return {(epoch, name): {"vmin": vmin, "tmin": tmin, "vmax": vmax, "tmax": tmax, "vlast": vlast, "n": int(n)}
                     for epoch, name, vmin, tmin, vmax, tmax, vlast, n in native}

@@ -119,3 +119,22 @@ def test_a_library_error_falls_back_to_the_sql(monkeypatch, recorded):
     engine, table, _ = recorded
     monkeypatch.setattr(native_history._Sink, "flush", lambda self: (_ for _ in ()).throw(RuntimeError("history engine error -1")))
     assert native_history.run(engine, table, T0, T0 + timedelta(hours=1), 10) is None
+
+
+def test_counted_averages_match_the_samples(recorded):
+    engine, table, samples = recorded
+    start, stop = T0 + timedelta(seconds=7.3), T0 + timedelta(seconds=2990)
+    names = ["STP_PRS", "SLIPS_STAT", "not recorded"]
+    rows = native_history.run(engine, table, start, stop, 30, names, discrete=["SLIPS_STAT"], mode="counted")
+    want, total = {}, {}
+    for t, _device, name, value in sorted(samples):
+        if start.timestamp() <= t <= stop.timestamp() and name in names:
+            want.setdefault((int(t // 30 * 30), name), []).append(value)
+    for t in {(t, d) for t, d, _n, _v in samples if start.timestamp() <= t <= stop.timestamp()}:
+        total[int(t[0] // 30 * 30)] = total.get(int(t[0] // 30 * 30), 0) + 1      # every sample holds SLIPS_STAT, a number or not
+    assert {r[0]: r[3] for r in rows if r[1] == ""} == total
+    got = {(r[0], r[1]): r[2:] for r in rows if r[1]}
+    assert got.keys() == want.keys()
+    for key, values in want.items():
+        assert got[key][1] == len(values)
+        assert math.isclose(got[key][0], values[-1] if key[1] == "SLIPS_STAT" else sum(values) / len(values), rel_tol=1e-9)

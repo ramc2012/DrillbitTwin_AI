@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from auth.router import get_current_user
 from database import engine, get_db
 from db_models import User, Well
-from services import analytics_store as store
+from services import analytics_store as store, native_history
 from services import demo_source as demo
 from services import programme_schema as prog
 from services import wellbore as wb
@@ -1677,11 +1677,8 @@ def source_fields(mappings: Dict[str, str]) -> Dict[str, List[str]]:
     return out
 
 
-def read_rows(start: float, stop: float, fields_by_key: Dict[str, List[str]], mappings: Dict[str, str], bucket: Optional[int] = None):
-    """SELECT-only historian read. Returns (rows with canonical keys, per-bucket counts, sample seconds)."""
-    all_fields = sorted({f for names in fields_by_key.values() for f in names})
-    discrete_fields = {f for k in DISCRETE for f in fields_by_key[k]}
-    bucket = bucket_for(stop - start) if bucket is None else bucket
+def _sql_rows(start: float, stop: float, all_fields: List[str], discrete_fields, bucket: int):
+    """The same read in SQL: for single samples, and when the Rust reader is not installed."""
     params: Dict[str, Any] = {"start": datetime.fromtimestamp(start, timezone.utc), "stop": datetime.fromtimestamp(stop, timezone.utc),
                               "keys": all_fields, "numre": NUMERIC_RE}
     cols = []
@@ -1704,9 +1701,27 @@ def read_rows(start: float, stop: float, fields_by_key: Dict[str, List[str]], ma
         sql = ("SELECT time AS b, " + ", ".join(cols) +
                " FROM telemetry.modbus WHERE time >= :start AND time <= :stop AND fields ?| CAST(:keys AS text[]) ORDER BY time")
     with engine.connect() as conn:
-        records = conn.execute(text(sql), params).mappings().all()
+        return conn.execute(text(sql), params).mappings().all()
+
+
+def read_rows(start: float, stop: float, fields_by_key: Dict[str, List[str]], mappings: Dict[str, str], bucket: Optional[int] = None):
+    """SELECT-only historian read. Returns (rows with canonical keys, per-bucket counts, sample seconds)."""
+    all_fields = sorted({f for names in fields_by_key.values() for f in names})
+    discrete_fields = {f for k in DISCRETE for f in fields_by_key[k]}
+    bucket = bucket_for(stop - start) if bucket is None else bucket
     merged: Dict[float, Dict[str, Any]] = {}
     counts_by_t: Dict[float, Dict[str, int]] = {}
+    fast = native_history.run(engine, "modbus", datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(stop, timezone.utc), bucket,
+                              all_fields, discrete=sorted(discrete_fields), mode="counted") if bucket else None
+    for epoch, name, value, n in fast or []:
+        cnt = counts_by_t.setdefault(float(epoch), {"_n": 0})
+        if name:
+            merged.setdefault(float(epoch), {})[name] = value
+            cnt[name] = int(n)
+        else:                                      # how many samples the bucket has
+            merged.setdefault(float(epoch), {})
+            cnt["_n"] = int(n)
+    records = _sql_rows(start, stop, all_fields, discrete_fields, bucket) if fast is None else []
     for rec in records:
         t = rec["b"].timestamp()
         raw = merged.setdefault(t, {})
