@@ -47,7 +47,7 @@ def blank(range_label, reason, last_t=None):
                                     ("string", "Drillstring Condition"), ("rig", "Rig Efficiency"), ("data", "Data Confidence"))],
         "advisory": [{"title": "No data from the rig", "tone": "warn", "evidence": why + (" The last data received is shown at the top of the page." if last_t else " No data received in the last 30 days."),
                       "advisory": "Check the PLC / DAQ connection (Settings › Modbus Configuration) or choose an earlier period."}],
-        "events": [], "rop_bins": [], "series": None, "activity": {"items": [], "span_s": 0, "reconciles": True},
+        "events": [], "rop_bins": [], "timeline": [], "series": None, "activity": {"items": [], "span_s": 0, "reconciles": True},
         "summary": {"label": range_label, "meters": None, "avg_rop": None, "on_bottom_rop": None, "rig_eff": None, "conn_eff": None, "trip_eff": None,
                     "ilt_s": None, "npt_s": None, "resets": 0, "rejected": 0, "conn_reason": "No data", "trip_reason": "No data", "ilt_reason": "No data",
                     "benchmark_sources": {}, "covered_s": 0},

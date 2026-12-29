@@ -10,7 +10,8 @@ import { Activity, AlertTriangle, CheckCircle2, CircleDot, Cog, Download, Drople
     Target, TrendingDown, Waves, Wind, XCircle, Zap } from 'lucide-react';
 import { heat, useBox, C, NA, Panel, TimeChart, Table, U, useUnit } from './drillstringTabs';
 import { downloadWellboreCsv, useEffective } from './rigApi';
-import { fmt, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { currentTz, fmt, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { timeTicks } from './chartMath';
 import './drillstring.css';
 import './wellbore.css';
 import { DetailsButton, FlowbackModal } from './sheetsDetails';
@@ -143,7 +144,7 @@ function KeyParams({ data, du, title = 'Key Wellbore Parameters', extra }) {
     return <Panel title={title} sub={`(at hole depth ${fmt(data.depth.hole_md, 0)} m MD)`}>
         <div className="wb-keyp" style={{ gridTemplateColumns: `repeat(${items.length + (extra ? 1 : 0)}, minmax(0, 1fr))` }}>
             {items.map(([l, v, s]) => <div key={l} title={l === 'Fracture Gradient' && fitv ? `${fitv.type} at shoe ${fmt(fitv.md, 0)} m: ${fmt(du.d(fitv.emw_sg), du.dg)} ${du.unit}` : undefined}>
-                <span>{l}</span><strong>{fmt(du.d(v), du.dg)}</strong><em>{du.unit}</em><Basis b={s} /></div>)}
+                <span>{l}</span><strong>{fmt(du.d(v), du.dg)}<em> {du.unit}</em></strong><Basis b={s} /></div>)}
             {extra}
         </div>
     </Panel>;
@@ -288,11 +289,11 @@ function TimeChartW({ rows, domain, span, u, fs, digits, yLabel, lines }) {
     return <div className="wb-tcw"><ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke={GRID} />
-            <XAxis dataKey="t" type="number" scale="time" domain={domain} allowDataOverflow tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
+            <XAxis dataKey="t" type="number" scale="time" domain={domain} allowDataOverflow ticks={timeTicks(domain[0], domain[1], currentTz(), 6)} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
             <YAxis width={44 * u} domain={['auto', 'auto']} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} tickFormatter={v => fmt(v, digits === 1 ? 0 : 1)}
                 label={{ value: yLabel, angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } }} />
             <Tooltip contentStyle={TIP} labelFormatter={fmtMs} formatter={(v, n) => [fmt(v, digits + 1), n]} isAnimationActive={false} />
-            <Legend verticalAlign="bottom" height={18 * u} iconType="square" iconSize={9} wrapperStyle={{ fontSize: fs }} />
+            <Legend verticalAlign="top" iconType="square" iconSize={9} wrapperStyle={{ fontSize: fs }} />
             {lines.map(l => <Line key={l.key} dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={l.width || 1.6} dot={false} isAnimationActive={false} connectNulls={false} />)}
         </LineChart>
     </ResponsiveContainer>
@@ -328,14 +329,15 @@ function ProfileChart({ data, du, u }) {
 }
 
 function WindowChart({ data, du, u }) {
-    const fs = Math.max(9, Math.round(10 * u));
+    const [box, W, H] = useBox(420, 200);
+    const fs = Math.max(10, Math.round(10 * u));
     const p = data.balance.profile.filter(x => !isNum(x.fit_sg) && isNum(x.tvd));
     const b = data.balance;
     const ok = p.filter(x => isNum(x.pp_sg) && isNum(x.fg_sg));
     if (ok.length < 2) return <NA>Pore-pressure and fracture-gradient profile needed for the mud-weight window.</NA>;
     const vals = [...ok.flatMap(x => [x.pp_sg, x.fg_sg]), b.mw_sg, ...p.map(x => x.ecd_sg)].filter(isNum).map(du.d);
     const lo = Math.floor(Math.min(...vals) * 0.97 * 2) / 2, hi = Math.ceil(Math.max(...vals) * 1.03 * 2) / 2;
-    const W = 300, H = 170, L = 34, R = 12, T = 14, B = 28;
+    const L = 4 * fs, R = 1.6 * fs, T = 1.7 * fs, B = 2.8 * fs;
     const maxT = Math.max(...p.map(x => x.tvd));
     const X = v => L + ((v - lo) / (hi - lo)) * (W - L - R), Y = t => T + (t / (maxT || 1)) * (H - T - B);
     const poly = (a, bk) => ok.map(x => `${X(du.d(x[a]))},${Y(x.tvd)}`).concat([...ok].reverse().map(x => `${X(du.d(x[bk]))},${Y(x.tvd)}`)).join(' ');
@@ -344,21 +346,21 @@ function WindowChart({ data, du, u }) {
     const line = key => p.filter(x => isNum(x[key])).map(x => `${X(du.d(x[key]))},${Y(x.tvd)}`).join(' ');
     const ticksX = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
     const last = ok[ok.length - 1];
-    return <svg viewBox={`0 0 ${W} ${H}`} className="wb-win" preserveAspectRatio="none" role="img" aria-label="Mud weight window">
+    return <div ref={box} className="lc-box"><svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Mud weight window">
         <polygon points={left} fill="rgba(250,204,21,0.10)" />
         <polygon points={poly('pp_sg', 'fg_sg')} fill="rgba(34,224,122,0.22)" stroke="rgba(34,224,122,0.6)" />
         <polygon points={right} fill="rgba(244,63,94,0.30)" />
-        {ticksX.map(v => <g key={v}><line x1={X(v)} x2={X(v)} y1={T} y2={H - B} stroke={GRID} /><text x={X(v)} y={H - B + 10} textAnchor="middle" fill={AXIS} fontSize={fs}>{fmt(v, du.unit === 'ppg' ? 1 : 2)}</text></g>)}
-        {[0, 0.5, 1].map(f => <text key={f} x={L - 3} y={Y(maxT * f) + 3} textAnchor="end" fill={AXIS} fontSize={fs}>{fmt(mul(maxT, f), 0)}</text>)}
+        {ticksX.map(v => <g key={v}><line x1={X(v)} x2={X(v)} y1={T} y2={H - B} stroke={GRID} /><text x={X(v)} y={H - B + 1.1 * fs} textAnchor="middle" fill={AXIS} fontSize={fs}>{fmt(v, du.unit === 'ppg' ? 1 : 2)}</text></g>)}
+        {[0, 0.5, 1].map(f => <text key={f} x={L - 5} y={Y(maxT * f) + 0.35 * fs} textAnchor="end" fill={AXIS} fontSize={fs}>{fmt(mul(maxT, f), 0)}</text>)}
         <text x={(L + W) / 2} y={H - 2} textAnchor="middle" fill={AXIS} fontSize={fs}>EMW ({du.unit}) · depth TVD (m)</text>
         <polyline points={line('mw_sg')} fill="none" stroke={C.yellow} strokeWidth={2} />
         {p.some(x => isNum(x.ecd_sg)) && <polyline points={line('ecd_sg')} fill="none" stroke={C.cyan} strokeWidth={2} />}
-        <text x={X(du.d(last.pp_sg)) - 3} y={T + 10} textAnchor="end" fill="#fde68a" fontSize={fs}>Below PP</text>
-        <text x={(X(du.d(ok[0].pp_sg)) + X(du.d(ok[0].fg_sg))) / 2} y={T - 3} textAnchor="middle" fill="#86efac" fontSize={fs} fontWeight={700}>Operating window ({ppfgTag(data)})</text>
-        <text x={Math.min(W - R - 2, X(du.d(last.fg_sg)) + 4)} y={T + 10} textAnchor={X(du.d(last.fg_sg)) > W - 60 ? 'end' : 'start'} fill="#fda4af" fontSize={fs} fontWeight={700}>Fracture risk</text>
+        <text x={X(du.d(last.pp_sg)) - 3} y={T + 1.2 * fs} textAnchor="end" fill="#fde68a" fontSize={fs}>Below PP</text>
+        <text x={(X(du.d(ok[0].pp_sg)) + X(du.d(ok[0].fg_sg))) / 2} y={T - 0.45 * fs} textAnchor="middle" fill="#86efac" fontSize={fs} fontWeight={700}>Operating window ({ppfgTag(data)})</text>
+        <text x={X(du.d(last.fg_sg)) > W - R - 7 * fs ? W - R - 2 : X(du.d(last.fg_sg)) + 4} y={T + 1.2 * fs} textAnchor={X(du.d(last.fg_sg)) > W - R - 7 * fs ? 'end' : 'start'} fill="#fda4af" fontSize={fs} fontWeight={700}>Fracture risk</text>
         {[['PP', b.pp_hole_sg, '#fde68a', 0.62], ['MW', b.mw_sg, C.yellow, 0.82], ['ECD', b.ecd_sg ?? b.ecd_last_sg, C.cyan, 0.42], ['FG', b.fg_hole_sg, '#fda4af', 0.62]].filter(x => isNum(x[1])).map(([l, v, col, f]) =>
             <text key={l} x={X(du.d(v))} y={T + (H - T - B) * f} textAnchor="middle" fill={col} fontSize={fs + 1} fontWeight={800} paintOrder="stroke" stroke="#061629" strokeWidth={3}>{l} {fmt(du.d(v), du.dg)}</text>)}
-    </svg>;
+    </svg></div>;
 }
 
 function Balance({ data, du, rows, domain, span, u }) {
@@ -397,7 +399,7 @@ function Balance({ data, du, rows, domain, span, u }) {
                 ]} />
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.38fr 1.18fr 0.96fr', height: U(140) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.38fr 1.18fr 0.96fr', height: U(212) }}>
             <Panel title="Depth vs Pressure Data">
                 <Table cls="ds-table-num ds-table-tight" head={['MD (m)', 'TVD (m)', `MW (${du.unit})`, `ECD (${du.unit})`, `PP (${du.unit})`, `FG (${du.unit})`, 'PP (bar)']}
                     rows={stations.map(p => [fmt(p.md, 0), fmt(p.tvd, 0), fmt(du.d(p.mw_sg), du.dg), fmt(du.d(p.ecd_sg), du.dg), fmt(du.d(p.pp_sg), du.dg), fmt(du.d(p.fg_sg), du.dg), fmt(p.pp_bar, 0)])} />
@@ -515,7 +517,8 @@ function Cleaning({ data, du, rows, domain, span, u }) {
 }
 
 // ================================================================== 4. HYDRAULICS
-const DIST_C = [C.blue, C.yellow, C.red, C.green];
+const DIST_C = ['#3987e5', '#9085e9', '#14a3ad', '#d55181'];   // the unallocated part is always grey
+const distColor = (p, i) => (p.neg || /^unallocated/i.test(p.name) ? '#94a3b8' : DIST_C[i] || '#94a3b8');
 function Hydraulics({ data, du, rows, domain, span, u, fs }) {
     const h = data.hydraulics, cur = data.current, tg = data.inputs.targets;
     const dist = h.distribution;
@@ -532,7 +535,7 @@ function Hydraulics({ data, du, rows, domain, span, u, fs }) {
             <KpiRing icon={Cog} label="Active Pumps" value={isNum(h.running) ? `${h.running}` : null} unit={`/ ${h.pumps.length}`} status={isNum(h.running) ? (h.running ? 'Running (SPM)' : 'All stopped') : 'No SPM tags'} tone={h.running ? 'ok' : 'muted'} basis="Pump running when SPM ≥ configured threshold" />
             <KpiRing icon={Zap} label="Hydraulic Efficiency (bit share)" value={fmt(h.bit_share_pct, 0)} unit="%" status={isNum(h.bit_share_pct) ? 'Bit ΔP ÷ SPP · model' : 'Needs TFA & pumping'} tone={isNum(h.bit_share_pct) ? 'info' : 'muted'} basis="Bit pressure share = modelled bit-nozzle loss ÷ measured SPP" />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr 1fr', height: U(196) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr 1fr', height: U(262) }}>
             <Panel title="Surface Pressure Trend">
                 {rows.some(r => isNum(r.spp)) ? <TimeChart rows={rows} domain={domain} span={span} u={u} digits={0} yLeft={{ label: 'Pressure (bar)' }}
                     lines={[{ key: 'spp', name: 'SPP (measured)', color: C.blue }, { key: 'dspp', name: 'Δ SPP (measured − model)', color: C.red }]} /> : <NA>No SPP samples.</NA>}
@@ -561,13 +564,13 @@ function Hydraulics({ data, du, rows, domain, span, u, fs }) {
                 ]} />
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 0.85fr 1.15fr', height: U(176) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 0.85fr 1.15fr', height: U(194) }}>
             <Panel title="Pressure Loss Distribution" tag={['model']}>
                 {dist ? <div className="ds-donut-row"><div className="ds-donut"><ResponsiveContainer width="100%" height="100%"><PieChart>
-                    <Pie data={parts} dataKey="v" innerRadius="58%" outerRadius="92%" startAngle={90} endAngle={-270} isAnimationActive={false} stroke="#061629">{parts.map((p, i) => <Cell key={p.name} fill={p.neg ? '#64748b' : DIST_C[i]} />)}</Pie>
+                    <Pie data={parts} dataKey="v" innerRadius="58%" outerRadius="92%" startAngle={90} endAngle={-270} isAnimationActive={false} stroke="#061629">{parts.map((p, i) => <Cell key={p.name} fill={distColor(p, i)} />)}</Pie>
                     <Tooltip contentStyle={TIP} formatter={(v, n) => [`${fmt(v, 1)} bar`, n]} isAnimationActive={false} /></PieChart></ResponsiveContainer>
                     <div className="ds-donut-c"><b>{fmt(bar(dist.measured_psi), 0)}</b><small>bar SPP</small></div></div>
-                    <div className="ds-legend">{parts.map((p, i) => <div key={p.name} title={p.name}><i style={{ background: p.neg ? '#64748b' : DIST_C[i], borderRadius: '50%' }} /><span>{p.name.replace(' (surface, motor/MWD, error)', '').replace(' (drill pipe + BHA)', '')}</span>
+                    <div className="ds-legend">{parts.map((p, i) => <div key={p.name} title={p.name}><i style={{ background: distColor(p, i), borderRadius: '50%' }} /><span>{p.name.replace(' (surface, motor/MWD, error)', '').replace(' (drill pipe + BHA)', '').replace(' (configured)', '')}</span>
                         <b>{fmt(p.v, 0)} bar ({fmt((100 * p.v) / tot, 0)} %)</b></div>)}</div></div>
                     : <NA>{cur.pumping_now ? `Model incomplete: ${(data.inputs.missing || []).join(', ') || 'inputs missing'}.` : 'Pumps off: no circulating pressure losses.'}</NA>}
             </Panel>
@@ -634,7 +637,7 @@ function Risk({ data, du, domain, span, u, fs }) {
     const sev = { High: 'bad', Moderate: 'warn', Low: 'ok' };
     const ret = isNum(cur.flow_out_cal) ? `${fmt(lpm(cur.flow_out_cal), 0)} L/min` : isNum(cur.flow_out_pct) ? `${fmt(cur.flow_out_pct, 0)} % paddle` : '--';
     return <div className="ds-grid">
-        <div className="ds-kpis" style={{ ...KPIROW('1fr 1fr 1fr 1fr 1fr 1.9fr'), height: U(88) }}>
+        <div className="ds-kpis" style={{ ...KPIROW('1fr 1fr 1fr 1fr 1fr 1.9fr'), height: U(98) }}>
             {RISKS.map(([k, l]) => <KpiRing key={k} icon={{ loss: Droplets, influx: Activity, packoff: AlertTriangle, stuck: Link2 }[k]} label={`${l} Risk`} value={fmt(r.scores[k], 0)} unit="/100"
                 status={r.bands[k] || 'No score'} tone={BAND_TONE[r.bands[k]] || 'muted'} basis={`${r.method} Inputs: ${(r.contributors[k] || []).map(x => `${x.name}: ${x.status}`).join('; ')}`} />)}
             <KpiRing icon={ShieldCheck} label="Overall Risk" value={fmt(r.overall, 0)} unit="/100" status={r.overall_band || 'No score'} tone={BAND_TONE[r.overall_band] || 'muted'} basis="Overall = highest of the four indicator scores" />
@@ -645,7 +648,7 @@ function Risk({ data, du, domain, span, u, fs }) {
                 </div>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.12fr 0.7fr 1.3fr', height: U(196) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.12fr 0.7fr 1.3fr', height: U(212) }}>
             <Panel title="Risk Trend" sub="(indicator scores 0–100, not %)" tag={data.simulated ? ['simulated'] : null}>
                 {trend.some(x => isNum(x.loss) || isNum(x.stuck)) ? <TimeChart rows={trend} domain={domain} span={span} u={u} digits={0} yLeft={{ label: 'Score', domain: [0, 100] }}
                     lines={RISKS.map(([k, l]) => ({ key: k, name: `${l}`, color: RISK_C[k], connect: true }))} /> : <NA>Not enough evaluable inputs in this period.</NA>}

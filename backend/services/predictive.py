@@ -315,6 +315,23 @@ def current_bins(by_depth, tqf, step=25.0):
     return {k: {kk: sum(vv) / len(vv) for kk, vv in s.items()} for k, s in b.items()}
 
 
+def running_average(series, keys=("current", "best", "avg")):
+    """Average ROP from the first bin down to each bin. A well's line ends at its last bin with data:
+    below that depth nothing was drilled, so there is no average to show."""
+    last = {k: max((i for i, row in enumerate(series) if row.get(k) is not None), default=-1) for k in keys}
+    acc = {k: [0.0, 0] for k in keys}
+    out = []
+    for i, row in enumerate(series):
+        point = {"md": row["md"]}
+        for k in keys:
+            if row.get(k) is not None:
+                acc[k][0] += row[k]
+                acc[k][1] += 1
+            point[k] = _r(acc[k][0] / acc[k][1], 1) if acc[k][1] and i <= last[k] else None
+        out.append(point)
+    return out
+
+
 def _interval_mean(bins, a, b, key, step=25.0):
     v = [s[key] for k, s in bins.items() if a <= (k + 0.5) * step <= b and key in s]
     return sum(v) / len(v) if v else None
@@ -466,16 +483,7 @@ def build(rows, ops, analysis, cfg, programme, records, offsets, history_by_dept
         vals = [o["bins"][k]["rop"] for o in usable if k in o["bins"] and "rop" in o["bins"][k]]
         row["avg"] = _r(sum(vals) / len(vals), 1) if vals else None
         series.append(row)
-    cum = []
-    acc = {"current": [0.0, 0], "best": [0.0, 0], "avg": [0.0, 0]}
-    for row in series:
-        out = {"md": row["md"]}
-        for kk in acc:
-            if row.get(kk) is not None:
-                acc[kk][0] += row[kk]
-                acc[kk][1] += 1
-            out[kk] = _r(acc[kk][0] / acc[kk][1], 1) if acc[kk][1] else None
-        cum.append(out)
+    cum = running_average(series)
     sections = []
     for s in (programme or {}).get("sections") or []:
         a, b = _num(s.get("md_from")), _num(s.get("md_to"))

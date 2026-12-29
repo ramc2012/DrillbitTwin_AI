@@ -26,7 +26,8 @@
 .hl-stats span { font-size: max(9.5px, calc(var(--u) * 10px)); color: #dbe7f5; } .hl-stats b { font-size: max(12px, calc(var(--u) * 15px)); }
 .hl-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
 .hl-checks li { display: grid; grid-template-columns: 18px 36% 1fr auto; gap: 6px; align-items: center; font-size: max(10px, calc(var(--u) * 11.5px)); }
-.hl-checks em { font-style: normal; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-checks em { font-style: normal; color: var(--mut); line-height: 1.2; }
+.pi-table td.hl-ev, .hl-list td:nth-child(2) { white-space: normal; max-width: none; }
 .hl-sensor-grid { display: grid; grid-template-columns: 1.56fr 1fr; gap: calc(var(--u) * 7px); }
 .hl-col { display: flex; flex-direction: column; gap: calc(var(--u) * 7px); min-width: 0; }
 .hl-filters { display: grid; grid-template-columns: 1.6fr 1fr 1fr auto; gap: 6px; margin-bottom: 4px; }
@@ -61,9 +62,9 @@
 .hl-card dl { display: grid; grid-template-columns: 7em 1fr; gap: 2px 8px; margin: 0; font-size: 12px; } .hl-card dt { color: var(--mut); } .hl-card dd { margin: 0; }
 .hl-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 1100px) { .hl-sensor-grid { grid-template-columns: 1fr; } }
-.hl-fixed { table-layout: fixed; } .hl-fixed td, .hl-fixed th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-fixed { table-layout: fixed; } .hl-fixed td { white-space: normal; max-width: none; } .hl-fixed th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-rings .pi-ring { flex-direction: column; text-align: center; gap: 2px; }
 .hl-rings .pi-ring div { align-items: center; }
 .hl-rings .pi-ring span { line-height: 1.15; }
-.hl-actions button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-actions button { line-height: 1.2; } .hl-actions svg { flex: none; }
 .hl-stats > div { padding: 0 2px; } .hl-stats b { font-size: max(11px, calc(var(--u) * 13px)); }

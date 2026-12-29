@@ -10,7 +10,9 @@ export const TZ = BROWSER_TZ;
 export const isNum = value => typeof value === 'number' && Number.isFinite(value);
 
 export function fmt(value, digits = 1) {
-    return isNum(value) ? value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '--';
+    if (!isNum(value)) return '--';
+    const text = value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return /[1-9]/.test(text) ? text : text.replace(/^-/, '');  // a tiny negative reads 0.00, not -0.00
 }
 
 export function fmtDur(seconds) {
@@ -26,15 +28,17 @@ export function fmtDur(seconds) {
 // API timestamps are epoch seconds; charts use epoch ms.
 export const fmtTime = (sec, withDate = false) => isNum(sec)
     ? new Date(sec * 1000).toLocaleString([], withTz(withDate
-        ? { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }
-        : { hour: '2-digit', minute: '2-digit', second: '2-digit' }))
+        ? { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
+        : { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
     : '--';
 export const fmtDate = sec => isNum(sec) ? new Date(sec * 1000).toLocaleDateString([], withTz({ day: '2-digit', month: 'short', year: 'numeric' })) : '--';
-export const fmtMs = ms => new Date(ms).toLocaleString([], withTz({ day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+export const fmtMs = ms => new Date(ms).toLocaleString([], withTz({ day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }));
 
-export const tickTime = (ms, spanMs) => new Date(ms).toLocaleString([], withTz(spanMs > 20 * 3600 * 1000
-    ? { day: '2-digit', hour: '2-digit', minute: '2-digit' }
-    : { hour: '2-digit', minute: '2-digit' }));
+// 24-hour clock; when a period runs over midnight, midnight itself shows the date
+export const tickTime = (ms, spanMs) => {
+    const time = new Date(ms).toLocaleTimeString('en-GB', withTz({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+    return spanMs > 20 * 3600 * 1000 && time === '00:00' ? new Date(ms).toLocaleDateString('en-GB', withTz({ day: '2-digit', month: 'short' })) : time;
+};
 
 export const OP_COLORS = {
     DRILLING_ROTARY: '#3b82f6',

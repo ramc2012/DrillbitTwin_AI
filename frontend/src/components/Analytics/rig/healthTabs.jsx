@@ -41,7 +41,7 @@ function Modal({ title, onClose, children }) {
 function EventsTable({ events, cols = 3, empty }) {
     if (!events?.length) return <NA>{empty || 'No events recorded in this period.'}</NA>;
     return <div className="ds-table-wrap"><table className="pi-table"><thead><tr><th>Time</th><th>Event</th>{cols > 3 && <th>Source</th>}<th>Severity</th></tr></thead><tbody>
-        {events.map((e, i) => <tr key={i}><td>{fmtTime(e.t)}</td><td title={e.event}>{e.event}</td>{cols > 3 && <td>{e.source}</td>}<td><span className={`hl-sev ${SEV[e.severity] || ''}`}>{e.severity}</span></td></tr>)}
+        {events.map((e, i) => <tr key={i}><td>{fmtTime(e.t)}</td><td className="hl-ev">{e.event}</td>{cols > 3 && <td>{e.source}</td>}<td><span className={`hl-sev ${SEV[e.severity] || ''}`}>{e.severity}</span></td></tr>)}
     </tbody></table></div>;
 }
 
@@ -90,7 +90,7 @@ function Confidence({ data, u }) {
     ];
     const ftone = s => (['Normal', 'Reachable', 'Running', 'Inferred', 'Demo'].includes(s) ? 'ok' : ['Degraded'].includes(s) ? 'warn' : ['Poor', 'Unavailable'].includes(s) ? 'bad' : 'muted');
     return <div className="ds-grid">
-        <div className="ds-row" style={{ gridTemplateColumns: '0.68fr 1fr 1.35fr', height: U(315) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.68fr 1fr 1.35fr', height: U(345) }}>
             <Panel title="Overall Data Confidence" tag={['score', 'meas']}>
                 <div className="hl-conf"><ScoreGauge value={cf.score} sub={cf.score === null ? 'No critical signals' : cf.band} color={qColor(cf.score)} u={u} />
                     <ul className="hl-evidence">{evidence.map(([ok, t]) => <li key={t} className={ok ? 'is-ok' : 'is-warn'}>{ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}<span>{t}</span></li>)}</ul>
@@ -117,10 +117,10 @@ function Confidence({ data, u }) {
                 </Panel>
             </div>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr 0.93fr', height: U(205) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr 0.93fr', height: U(262) }}>
             <Panel title="Data Flow Status">
-                <table className="pi-table"><thead><tr><th>Source</th><th>Records/min</th><th>Latency (ms)</th><th>Status</th></tr></thead><tbody>
-                    {flowRows.map(([I, l, r, lat, st, why]) => <tr key={l} title={why}><td><I size={13} color={C.cyan} /> {l}</td><td>{isNum(r) ? fmt(r, 0) : '--'}</td><td>{isNum(lat) ? fmt(lat, 0) : '--'}</td>
+                <table className="pi-table"><thead><tr><th>Source</th><th>Rec./min</th><th>Latency</th><th>Status</th></tr></thead><tbody>
+                    {flowRows.map(([I, l, r, lat, st, why]) => <tr key={l} title={why}><td><I size={13} color={C.cyan} /> {l}</td><td>{isNum(r) ? fmt(r, 0) : '--'}</td><td>{isNum(lat) ? `${fmt(lat, 0)} ms` : '--'}</td>
                         <td className={`tx-${ftone(st)}`}>{st}</td></tr>)}
                 </tbody></table>
                 <p className="ds-note">Latency = this request's query / processing time, not end-to-end telemetry latency.</p>
@@ -175,7 +175,7 @@ function Accuracy({ data, u }) {
     checks.filter(c => c.status === 'Out of tolerance' || c.status === 'Partly outside').forEach(c => recs.push(`${c.label}: ${pct(c.within_pct)} within ${tol(c)} (bias ${fmt(c.bias, 2)} ${c.unit}). ${c.independent ? 'Check sensor calibration.' : 'Check model inputs; model error is not sensor error.'}`));
     if (isNum(ov.within_pct) && ov.within_pct >= 90) recs.push(`Independent checks: ${pct(ov.within_pct)} of aligned pairs within tolerance (${ov.checks} check(s)).`);
     return <div className="ds-grid">
-        <div className="ds-row" style={{ gridTemplateColumns: '0.77fr 1fr 1.16fr', height: U(178) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.77fr 1fr 1.16fr', height: U(192) }}>
             <Panel title="Overall Analytics Accuracy" tag={['independent refs', 'meas']}>
                 <div className="pi-stuck"><ScoreGauge value={ov.within_pct} sub={isNum(ov.within_pct) ? `${ov.checks} check(s)` : 'No reference'} color={qColor(ov.within_pct)} u={u} />
                     <div className="pi-contrib">
@@ -186,7 +186,7 @@ function Accuracy({ data, u }) {
                 <p className="ds-note" title={ov.method}>{isNum(ov.within_pct) ? `${fmt(ov.pairs, 0)} aligned pairs; equal weight per check.` : 'Needs an independent reference (another measurement or crew record).'} Model checks are agreement, not accuracy.</p>
             </Panel>
             <Panel title="Parameter Accuracy" sub="(independent references)">
-                <table className="pi-table pi-num-table hl-fixed"><colgroup><col style={{ width: '38%' }} /><col /><col /><col /><col style={{ width: '24%' }} /></colgroup><thead><tr><th>Check</th><th>Live</th><th>Reference</th><th>Dev.</th><th>Status</th></tr></thead><tbody>
+                <table className="pi-table pi-num-table hl-fixed"><colgroup><col style={{ width: '36%' }} /><col /><col style={{ width: '19%' }} /><col /><col style={{ width: '19%' }} /></colgroup><thead><tr><th>Check</th><th>Live</th><th>Reference</th><th>Dev.</th><th>Status</th></tr></thead><tbody>
                     {checks.filter(c => c.independent).map(c => <tr key={c.key} title={`${c.label}: ${c.reference} · tolerance ${tol(c)} (${c.tolerance_source}) · n=${c.n ?? 0}${c.reason ? ` · ${c.reason}` : ''}`}><td>{c.label.split(' (')[0]}</td>
                         <td>{fmt(c.live, 1)}</td><td>{fmt(c.ref, 1)}</td><td>{isNum(c.pct_err) ? `${fmt(c.pct_err, 1)}%` : isNum(c.diff) ? `${fmt(c.diff, 1)} ${c.unit}` : '--'}</td>
                         <td className={`tx-${stTone(c.status)}`}>{short(c.status)}</td></tr>)}
@@ -200,9 +200,9 @@ function Accuracy({ data, u }) {
                         <div key={l} style={{ borderColor: c }}><span>{l}</span><b style={{ color: c }}>{pct(v)}</b></div>)}</div></div>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.45fr 1fr 0.86fr', height: U(165) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.6fr 0.92fr 0.86fr', height: U(304) }}>
             <Panel title="Model vs Live Data Comparison" sub="(all checks)">
-                <div className="ds-table-wrap"><table className="pi-table pi-num-table hl-fixed"><colgroup><col style={{ width: '33%' }} /><col style={{ width: '12%' }} /><col /><col /><col /><col style={{ width: '8%' }} /><col style={{ width: '17%' }} /></colgroup><thead><tr><th>Check</th><th>Type</th><th>Live</th><th>Ref / model</th><th>% Error</th><th>n</th><th>Status</th></tr></thead><tbody>
+                <div className="ds-table-wrap"><table className="pi-table pi-num-table hl-fixed"><colgroup><col style={{ width: '33%' }} /><col style={{ width: '12%' }} /><col /><col /><col /><col style={{ width: '8%' }} /><col style={{ width: '17%' }} /></colgroup><thead><tr><th>Check</th><th>Type</th><th>Live</th><th>Ref.</th><th>Error</th><th>n</th><th>Status</th></tr></thead><tbody>
                     {checks.map(c => <tr key={c.key} title={`${c.reference}; tolerance ${tol(c)}; MAE ${c.mae ?? '--'}, bias ${c.bias ?? '--'}${c.reason ? `; ${c.reason}` : ''}`}><td>{c.label}</td>
                         <td>{c.independent ? 'acc.' : 'agree.'}</td><td>{fmt(c.live, 1)}</td><td>{fmt(c.ref, 1)}</td><td>{isNum(c.pct_err) ? `${fmt(c.pct_err, 1)}%` : 'n/a'}</td><td>{c.n ?? 0}</td>
                         <td className={`tx-${stTone(c.status)}`}>{short(c.status)}</td></tr>)}
@@ -221,7 +221,7 @@ function Accuracy({ data, u }) {
                 </tbody></table>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.13fr 1.35fr 1fr', height: U(140) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.13fr 1.35fr 1fr', height: U(186) }}>
             <Panel title="Data Validation Checks">
                 <ul className="hl-checks">{vchecks.map(([l, r, d]) => <li key={l} title={d}><span className={`tx-${r === 'Pass' ? 'ok' : r === 'Fail' ? 'bad' : r === 'Warning' ? 'warn' : 'muted'}`}>{r === 'Pass' ? <CheckCircle2 size={14} /> : r === 'Fail' ? <XCircle size={14} /> : <AlertTriangle size={14} />}</span>
                     <span>{l}</span><em>{d}</em><b className={`tx-${r === 'Pass' ? 'ok' : r === 'Fail' ? 'bad' : r === 'Warning' ? 'warn' : 'muted'}`}>{r}</b></li>)}</ul>
@@ -270,13 +270,13 @@ function Sensors({ data, u }) {
         <div className="hl-sensor-grid">
             <div className="hl-col">
                 <div className="ds-kpis" style={{ gridTemplateColumns: '1.1fr 1fr 1fr 1fr 1fr', height: U(100) }}>
-                    <Kpi icon={Database} color={C.cyan} label="Total Sensors" value={total} sub={`+${data.derived_tags} computed tags${c.Unknown ? ` · ${c.Unknown} unknown` : ''}`} info="DAQ-computed tags (e.g. total SPM, ROP) are listed but not counted as physical sensors" />
+                    <Kpi icon={Database} color={C.cyan} label="Total Sensors" value={total} sub={`+${data.derived_tags} computed${c.Unknown ? ` · ${c.Unknown} unknown` : ''}`} info="DAQ-computed tags (e.g. total SPM, ROP) are listed but not counted as physical sensors" />
                     <Kpi icon={CheckCircle2} color={C.green} label="Healthy" value={c.Healthy} tone="green" sub={pct(total ? (100 * c.Healthy) / total : null)} />
                     <Kpi icon={AlertTriangle} color={C.yellow} label="Warning" value={c.Warning} tone="yellow" sub={pct(total ? (100 * c.Warning) / total : null)} />
                     <Kpi icon={XCircle} color={C.red} label="Faulty" value={c.Faulty} tone="red" sub={pct(total ? (100 * c.Faulty) / total : null)} />
                     <Kpi icon={WifiOff} color="#94a3b8" label="Offline" value={c.Offline} tone="muted" sub={pct(total ? (100 * c.Offline) / total : null)} info="Offline = no samples or stale: a communication state, not a sensor fault" />
                 </div>
-                <Panel title="Sensor List" h={292}>
+                <Panel title="Sensor List" h={362}>
                     <div className="hl-filters"><input placeholder="Search sensor (name, tag, device)…" value={q} onChange={e => { setQ(e.target.value); setPage(0); }} />
                         <select value={cat} onChange={e => { setCat(e.target.value); setPage(0); }}><option value="">All categories</option>{cats.map(k => <option key={k}>{k}</option>)}</select>
                         <select value={st} onChange={e => { setSt(e.target.value); setPage(0); }}><option value="">All status</option>{Object.keys(ST).map(k => <option key={k}>{k}</option>)}</select>
@@ -288,7 +288,7 @@ function Sensors({ data, u }) {
                     </tbody></table></div>
                     <div className="hl-pager"><span>{list.length} sensor(s)</span>{Array.from({ length: pages }, (_, k) => <button key={k} type="button" className={k === pg ? 'is-active' : ''} onClick={() => setPage(k)}>{k + 1}</button>)}</div>
                 </Panel>
-                <Panel title="Sensor Alarms & Events" sub="(analytics, not rig alarms)" h={120}><EventsTable events={alarms.slice(0, 12)} cols={4} empty="No sensor events in this period." /></Panel>
+                <Panel title="Sensor Alarms & Events" sub="(analytics, not rig alarms)" h={266}><EventsTable events={alarms.slice(0, 12)} cols={4} empty="No sensor events in this period." /></Panel>
             </div>
             <div className="hl-col">
                 <Panel title="Overall Sensor Health" sub="(end of period)" h={140}>
@@ -301,7 +301,7 @@ function Sensors({ data, u }) {
                     <TimeChart rows={trend} domain={[data.start * 1000, data.stop * 1000]} span={span} u={u} digits={0} yLeft={{ label: 'Sensors' }}
                         lines={[{ key: 'Healthy', name: 'Healthy', color: C.green, tag: false }, { key: 'Warning', name: 'Warning', color: C.yellow, tag: false }, { key: 'Faulty', name: 'Faulty', color: C.red, tag: false }, { key: 'Offline', name: 'Offline', color: '#94a3b8', tag: false }]} />
                 </Panel>
-                <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr', height: U(140) }}>
+                <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr', height: U(254) }}>
                     <Panel title="Signal Quality Distribution">
                         <div className="hl-dist"><div className="ds-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={qd.filter(x => x.n)} dataKey="n" nameKey="l" innerRadius="60%" outerRadius="96%" stroke="none" isAnimationActive={false}>
                             {qd.filter(x => x.n).map(x => <Cell key={x.l} fill={x.color} />)}</Pie><Tooltip contentStyle={TIP} /></PieChart></ResponsiveContainer>
@@ -315,7 +315,7 @@ function Sensors({ data, u }) {
                         <p className="ds-note">Protocol (separate): {protos.join(', ') || '--'}</p>
                     </Panel>
                 </div>
-                <div className="ds-row" style={{ gridTemplateColumns: '1.1fr 1fr', height: U(122) }}>
+                <div className="ds-row" style={{ gridTemplateColumns: '1.1fr 1fr', height: U(192) }}>
                     <Panel title="Sensor Diagnostics"><ul className="hl-evidence hl-small">{diag.map(([ok, t]) => <li key={t} className={ok ? 'is-ok' : 'is-warn'}>{ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}<span>{t}</span></li>)}</ul></Panel>
                     <Panel title="Actions">
                         <div className="hl-actions">
@@ -412,7 +412,7 @@ function Models({ data, u }) {
             <Kpi icon={Timer} color={C.cyan} label="Prediction Latency (avg)" value={isNum(data.latency_avg_ms) ? `${fmt(data.latency_avg_ms, 0)} ms` : '--'} tone="cyan" sub="this request" info="Wall-clock time of each model run during this page request" />
             <Kpi icon={Database} color={C.cyan} label="Model Data Coverage" value={pct(cov)} tone="cyan" sub="model inputs healthy" />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.35fr 1fr', height: U(165) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.35fr 1fr', height: U(206) }}>
             <Panel title="Model Performance Summary">
                 <div className="ds-table-wrap"><table className="pi-table hl-models"><thead><tr><th>#</th><th>Model</th><th>Metric 1</th><th>Metric 2</th><th>Metric 3</th><th>n</th><th>Latency (ms)</th><th>Service</th></tr></thead><tbody>
                     {ms.map((m, i) => { const [a, b, c] = metricText(m.metrics); return <tr key={m.id} title={`${m.type} · ${m.version} · ${m.validation}`}><td>{i + 1}</td><td>{m.name}{m.synthetic && <small className="tx-warn"> synthetic</small>}</td>
@@ -424,9 +424,9 @@ function Models({ data, u }) {
                     lines={[{ key: 'model', name: 'Physics models vs live', color: C.yellow, connect: true }, { key: 'independent', name: 'Independent references', color: C.green, connect: true }]} /> : <NA>No evaluated pairs.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.14fr 1fr 1.03fr', height: U(150) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.14fr 1fr 1.03fr', height: U(272) }}>
             <Panel title="Model Input Data Status">
-                <table className="pi-table hl-fixed"><colgroup><col style={{ width: '34%' }} /><col style={{ width: '26%' }} /><col /><col /><col style={{ width: '19%' }} /></colgroup><thead><tr><th>Source</th><th>Detail</th><th>Quality</th><th>Missing</th><th>Status</th></tr></thead><tbody>
+                <table className="pi-table hl-fixed"><colgroup><col style={{ width: '29%' }} /><col style={{ width: '22%' }} /><col style={{ width: '14%' }} /><col style={{ width: '15%' }} /><col style={{ width: '20%' }} /></colgroup><thead><tr><th>Source</th><th>Detail</th><th>Quality</th><th>Missing</th><th>Status</th></tr></thead><tbody>
                     {data.model_inputs.map(x => <tr key={x.source}><td>{x.source}</td><td title={x.detail}>{x.detail}</td><td>{pct(x.quality_pct)}</td><td>{pct(x.missing_pct)}</td>
                         <td><StatusCell s={x.status === 'Missing' ? 'Faulty' : x.status} /></td></tr>)}
                 </tbody></table>
@@ -448,7 +448,7 @@ function Models({ data, u }) {
                     : <NA>Needs pumping samples with complete hydraulics inputs.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.87fr 1.1fr 1fr', height: U(110) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.5fr 1.5fr 1fr', height: U(194) }}>
             <Panel title="Model Alerts & Events" sub="(from checks)"><EventsTable events={alerts.slice(0, 10)} empty="No model alerts." /></Panel>
             <Panel title="Model Insights"><CheckList items={insights} /></Panel>
             <Panel title="Model Actions">

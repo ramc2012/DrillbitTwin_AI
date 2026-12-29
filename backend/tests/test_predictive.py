@@ -91,6 +91,15 @@ def test_extrapolation_only_while_drilling():
     assert ex["available"] and all("trend" in i or "reason" in i for i in ex["items"])
 
 
+def test_average_rop_ends_where_the_well_ends():
+    series = [{"md": 100, "current": 10.0, "best": 20.0, "avg": None}, {"md": 125, "current": None, "best": 30.0, "avg": None},
+              {"md": 150, "current": 20.0, "best": None, "avg": None}, {"md": 175, "current": None, "best": 40.0, "avg": None}]
+    rows = pv.running_average(series)
+    assert [r["current"] for r in rows] == [10.0, 10.0, 15.0, None]                       # carried over a gap, not below the last metre drilled
+    assert [r["best"] for r in rows] == [20.0, 25.0, 25.0, 30.0]
+    assert [r["avg"] for r in rows] == [None] * 4
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

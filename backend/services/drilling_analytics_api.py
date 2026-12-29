@@ -634,12 +634,13 @@ def rig_performance(view: str = "today", rig: str = "", well: str = "", db: Sess
     rows = result.pop("_rows", rows)   # rows exactly as classified (window-filtered, sorted): keeps ops aligned
     records = _entries(db, mode, well_ref, a - 2 * 86400, b)
     wbr = _wellbore(db, mode, well_ref, rows, ops, programme, result) if rows else None
+    cfgo = result["config"]
     try:
-        perf = rp.build(rows, ops, result, records, _with_benchmarks(db, mode, well_ref, result["config"], b, programme), W, L, now, programme, tz, wbr)
+        cfgo = _with_benchmarks(db, mode, well_ref, cfgo, b, programme)   # the targets the figures are really measured against
+        perf = rp.build(rows, ops, result, records, cfgo, W, L, now, programme, tz, wbr)
         perf["available"] = True
     except Exception as exc:  # never fail the page
         perf = {"available": False, "reason": f"Rig performance calculation error: {str(exc)[:160]}"}
-    cfgo = result["config"]
     out = {**base, **perf, "db_ok": db_ok, "db_error": db_error, "latest_t": result.get("latest_t"), "config_revision": cfg_rev,
            "quality": {"coverage_pct": result["quality"].get("coverage_pct")},
            "targets": {k: cfgo.get(k) for k in ("connection_target_min", "trip_rate_target_mph", "trip_speed_limit_mps")}}
@@ -1339,7 +1340,7 @@ def drilling_overview(range: str = "-2h", start: str = "", stop: str = "", rig: 
             wi = wbi.build(rows, ops, result, wbr if wbr and wbr.get("available") else None, all_recs, programme, rcfg, an, now, mode["mode"] == "demo", datum)
             ex = pv.extrapolate(rows, ops, rcfg, int(rcfg.get("forecast_horizon_min") or 60))
             out = ovw.build(rows, ops, result, perf, wi, an, ex, records, rcfg, now, mode["mode"] == "demo", label)
-            out.update({"db_ok": db_ok, "series": result.get("series"), "quality": result.get("quality"), "sample_s": sample_s,
+            out.update({"db_ok": db_ok, "series": result.get("series"), "timeline": perf.get("timeline") or [], "quality": result.get("quality"), "sample_s": sample_s,
                         "config": {k: rcfg.get(k) for k in ("torque_unit", "health_stale_s", "connection_target_min", "trip_rate_target_mph", "on_bottom_exit_m", "gap_s")}})
     except Exception as exc:  # never fail the page
         out = {"available": False, "reason": f"Overview calculation error: {str(exc)[:200]}"}

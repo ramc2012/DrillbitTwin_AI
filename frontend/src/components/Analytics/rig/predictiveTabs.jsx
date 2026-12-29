@@ -92,7 +92,7 @@ function OffsetRopChart({ off, u, cumulative }) {
             label={{ value: 'Depth (m)', position: 'insideBottom', offset: -6, fill: AXIS, fontSize: fs }} />
         <YAxis width={40 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: cumulative ? 'Avg ROP to depth (m/hr)' : 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } }} />
         <Tooltip contentStyle={TIP} labelFormatter={v => `${fmt(v, 0)} m`} formatter={(v, n) => [`${fmt(v, 1)} m/hr`, n]} isAnimationActive={false} />
-        <Legend verticalAlign="top" height={18 * u} iconType="plainline" wrapperStyle={{ fontSize: fs }} />
+        <Legend verticalAlign="top" iconType="plainline" wrapperStyle={{ fontSize: fs }} />
         <Line dataKey="current" name="Current Well" stroke="#38bdf8" strokeWidth={2} dot={{ r: 1.5 }} connectNulls={false} isAnimationActive={false} />
         {off.best && <Line dataKey="best" name={`Best Offset (${off.best.name.replace(' (simulated)', '')})`} stroke="#22e07a" strokeWidth={2} dot={{ r: 1.5 }} isAnimationActive={false} />}
         <Line dataKey="avg" name="Offset Average (matched)" stroke="#facc15" strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -107,7 +107,7 @@ function Risk({ data, u }) {
     const conv = it => (it.key === 'spp' ? [PSI_BAR, 'bar', 0] : it.key === 'flow_in' ? [GPM_LPM, 'L/min', 0] : [1, it.unit, 1]);
     const arrow = t => (t === 'up' ? <ArrowUp size={16} color={C.yellow} /> : t === 'down' ? <ArrowDown size={16} color={C.cyan} /> : <ArrowRight size={16} color="#94a3b8" />);
     return <div className="ds-grid">
-        <div className="ds-row" style={{ gridTemplateColumns: '1.11fr 1.12fr 1fr', height: U(180) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.11fr 1.12fr 1fr', height: U(264) }}>
             <Panel title="Stuck Pipe Risk" sub="(score)" tag={['score, not a probability']}>
                 <div className="pi-stuck">
                     <ScoreGauge value={st.score} sub={st.score === null ? (st.of ? `${st.inputs ?? 0}/${st.of} inputs` : 'no data') : `${st.band} score`} color={scoreColor(st.score)} u={u} />
@@ -138,7 +138,7 @@ function Risk({ data, u }) {
             <Panel title="Offset Well Comparison" sub="(ROP)"><OffsetRopChart off={off} u={u} /></Panel>
             <Panel title="Recommended Actions" sub="(rule-based)"><Numbered items={data.actions} /></Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '2.92fr 1fr', height: U(140) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '2.92fr 1fr', height: U(184) }}>
             <Panel title="Risk Trend" sub="(selected period · anomaly-based indicator scores 0–100)">
                 {trend.some(x => isNum(x.overall)) ? <TimeChart rows={trend} domain={[data.start * 1000, data.stop * 1000]} span={span} u={u} digits={0} yLeft={{ label: 'Score', domain: [0, 100] }}
                     lines={[{ key: 'stuck', name: 'Stuck pipe indicators', color: C.red, connect: true }, { key: 'well', name: 'Return-flow indicators', color: C.yellow, connect: true },
@@ -163,17 +163,17 @@ function Optim({ data, u }) {
     const OPP = ['#22e07a', '#1e90ff', '#facc15', '#fb923c', '#a855f7', '#22d3ee'];
     const costSaved = sc && isNum(sc.cost_current) ? sc.cost_current - sc.cost_benchmark : null;
     return <div className="ds-grid">
-        <div className="ds-kpis" style={{ gridTemplateColumns: '1fr 1.08fr 1fr 1.08fr 1.15fr', height: U(80) }}>
+        <div className="ds-kpis" style={{ gridTemplateColumns: '1fr 1.08fr 1fr 1.08fr 1.15fr', height: U(92) }}>
             <Kpi icon={Target} color={C.cyan} label="Optimization Goal" value={<span className="pi-goal">{o.goal}</span>} />
             <Kpi icon={TrendingUp} color={C.green} label="ROP Gain Potential" value={pct0(o.gain_pct)} tone={isNum(o.gain_pct) ? 'green' : 'muted'}
                 sub={isNum(o.gain_pct) ? `${o.gain_mph > 0 ? '+' : ''}${fmt(o.gain_mph, 1)} m/hr vs benchmark` : 'No benchmark'} info={`Benchmark gap (observed data, not a forecast): ${o.benchmark_source || 'none'}`} />
-            <Kpi icon={Coins} color={C.green} label="Cost Reduction (scenario)" value={isNum(costSaved) ? money(-costSaved) : '--'} tone={isNum(costSaved) ? 'green' : 'muted'}
-                sub={isNum(costSaved) ? `${fmt(sc.days_saved, 2)} days, remaining section` : (sc ? 'Needs cost per day' : 'Needs benchmark and section TD')} info={sc?.assumptions?.join('; ')} />
+            <Kpi icon={Coins} color={C.green} label="Cost Reduction (scenario)" value={isNum(costSaved) ? `${fmt(-costSaved / 1000, 1)}k` : '--'} tone={isNum(costSaved) ? 'green' : 'muted'}
+                sub={isNum(costSaved) ? `${cur.trim() ? `${cur.trim()}, ` : ''}${fmt(sc.days_saved, 2)} days less` : (sc ? 'Needs cost per day' : 'Needs benchmark and section TD')} info={sc?.assumptions?.join('; ')} />
             <Kpi icon={Cog} color={C.cyan} label="Efficiency Gain" value={isNum(o.efficiency_gain_pct) ? `+${fmt(o.efficiency_gain_pct, 1)}%` : '--'} tone={isNum(o.efficiency_gain_pct) ? 'green' : 'muted'}
-                sub={isNum(o.efficiency_gain_pct) ? '(connection ILT recoverable)' : 'Needs connection target'} info="Connection time above the approved target, as % of the period" />
+                sub={isNum(o.efficiency_gain_pct) ? 'from connection time' : 'Needs connection target'} info="Connection time above the approved target, as % of the period" />
             <Kpi icon={ShieldCheck} color={C.green} label="Recommendation Confidence" value={<span className="pi-goal is-muted">Not validated</span>} tone="muted" sub="No validated model" info={o.confidence_reason} />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1.1fr 1fr', height: U(185) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1.1fr 1fr', height: U(232) }}>
             <Panel title="Optimization Targets" sub={o.section ? `(${o.section})` : ''}>
                 <table className="pi-table pi-num-table"><thead><tr><th>Parameter</th><th>Current</th><th>Approved Range</th><th>Status</th></tr></thead><tbody>
                     {o.targets.map(t => { const [f, unit, d] = conv(t); return <tr key={t.key} title={t.source}><td>{t.label} ({unit})</td><td>{t.reason ? '--' : fmt(mul(t.current, f), d)}</td>
@@ -191,18 +191,18 @@ function Optim({ data, u }) {
                 <table className="pi-table pi-num-table"><thead><tr><th>Parameter</th><th>Current</th><th>In Envelope</th><th>Change</th></tr></thead><tbody>
                     <tr><td>ROP (m/hr)</td><td>{fmt(o.current_rop, 1)}</td><td>{isNum(o.benchmark_rop) ? `${fmt(o.benchmark_rop, 1)}*` : '--'}</td><td className="tx-ok">{pct0(o.gain_pct)}</td></tr>
                     {o.targets.map(t => { const [f, unit, d] = conv(t); return <tr key={t.key}><td>{t.label} ({unit})</td><td>{t.reason ? '--' : fmt(mul(t.current, f), d)}</td>
-                        <td>{isNum(t.optimized) ? fmt(mul(t.optimized, f), d) : '--'}</td><td className={t.change_pct ? 'tx-warn' : 'tx-ok'}>{isNum(t.change_pct) ? pct0(t.change_pct) : '--'}</td></tr>; })}
+                        <td>{isNum(t.optimized) ? fmt(mul(t.optimized, f), d) : '--'}</td><td className={!isNum(t.change_pct) ? 'tx-muted' : t.change_pct ? 'tx-warn' : 'tx-ok'}>{isNum(t.change_pct) ? pct0(t.change_pct) : '--'}</td></tr>; })}
                 </tbody></table>
                 <p className="ds-note">* ROP column is the observed benchmark ({o.benchmark_source || 'none'}), not a predicted result.</p>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.1fr 1.03fr 1fr', height: U(185) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.05fr 1.15fr 1fr', height: U(256) }}>
             <Panel title="Optimized Performance Forecast" sub="(scenario: constant ROP)" tag={[data.simulated ? 'simulated · not validated' : 'scenario · not a forecast']}>
                 {o.curve.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={o.curve} margin={{ top: 4, right: 12, bottom: 10, left: 0 }}>
                     <CartesianGrid stroke={GRID} /><XAxis dataKey="h" type="number" domain={[0, 24]} ticks={[0, 4, 8, 12, 16, 20, 24]} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'Time (hours of drilling)', position: 'insideBottom', offset: -6, fill: AXIS, fontSize: fs }} />
                     <YAxis width={46 * u} reversed domain={['auto', 'auto']} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'Depth (m)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } }} />
                     <Tooltip contentStyle={TIP} labelFormatter={v => `+${v} h`} formatter={(v, n) => [`${fmt(v, 0)} m`, n]} isAnimationActive={false} />
-                    <Legend verticalAlign="top" height={18 * u} iconType="plainline" wrapperStyle={{ fontSize: fs }} />
+                    <Legend verticalAlign="top" iconType="plainline" wrapperStyle={{ fontSize: fs }} />
                     {isNum(o.benchmark_rop) && <Line dataKey="benchmark" name={`At benchmark ROP (${fmt(o.benchmark_rop, 1)} m/hr)`} stroke="#22e07a" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />}
                     <Line dataKey="current" name={`At current ROP (${fmt(o.current_rop, 1)} m/hr)`} stroke="#1e90ff" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
                 </LineChart></ResponsiveContainer> : <NA>Needs on-bottom ROP in the period.</NA>}
@@ -213,7 +213,7 @@ function Optim({ data, u }) {
                         [Fuel, C.orange, 'Fuel Consumption', sc.fuel_current != null ? `${fmt(sc.fuel_current, 0)} L` : 'not set', sc.fuel_benchmark != null ? `${fmt(sc.fuel_benchmark, 0)} L` : 'not set',
                             sc.fuel_current != null ? `${fmt(sc.fuel_benchmark - sc.fuel_current, 0)} L` : 'Needs fuel/day'],
                         [Coins, C.yellow, 'Operating Cost', money(sc.cost_current), money(sc.cost_benchmark), isNum(costSaved) ? money(-costSaved) : 'Needs cost/day']].map(([I, col, l, a, b, d]) =>
-                        <div key={l}><I size={26} color={col} strokeWidth={1.6} /><span><b>{l}</b><em>Current: {a}</em><em className="tx-ok">At benchmark: {b}</em></span><strong>{d}</strong></div>)}
+                        <div key={l}><I size={26} color={col} strokeWidth={1.6} /><span><b>{l}</b><em>Current {a} · at benchmark {b}</em></span><strong>{d}</strong></div>)}
                     <p className="ds-note">{sc.remaining_m} m to section TD. {sc.assumptions.join(' · ')}.</p>
                 </div> : <NA>Needs a benchmark ROP, current ROP and the section TD from the active programme.</NA>}
             </Panel>
@@ -224,7 +224,7 @@ function Optim({ data, u }) {
                 </tbody></table>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '0.8fr 1fr', height: U(88) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.8fr 1fr', height: U(116) }}>
             <Panel title="Recommended Actions" sub="(advisory)"><Numbered items={data.actions} /></Panel>
             <Panel title={<><Lightbulb size={16} color={C.yellow} style={{ verticalAlign: -2 }} /> Insights</>} sub="(rule-based)"><CheckList items={data.insights} /></Panel>
         </div>
@@ -246,11 +246,11 @@ function Offset({ data, u }) {
             <Kpi icon={Activity} color={C.cyan} label="Current ROP" value={isNum(o.current_rop) ? `${fmt(o.current_rop, 1)} m/hr` : '--'} sub={isNum(vsPlan) ? `${vsPlan >= 0 ? '▲' : '▼'} ${fmt(Math.abs(vsPlan), 0)}% vs target ROP` : 'On-bottom, selected period'} tone="white" />
             <Kpi icon={Trophy} color={C.yellow} label="Offset Best ROP" value={o.best ? `${fmt(o.best.rop, 1)} m/hr` : '--'} sub={o.best ? `Well: ${bestName}` : 'No matched offset (≥ 50 %)'} tone="white" />
             <Kpi icon={BarChart3} color={C.red} label="Performance Gap" value={pct0(o.gap_pct)} tone={isNum(o.gap_pct) ? (o.gap_pct < 0 ? 'red' : 'green') : 'muted'} sub={isNum(o.gap_mph) ? `${fmt(Math.abs(o.gap_mph), 1)} m/hr ${o.gap_mph < 0 ? 'below' : 'above'} best offset` : null} info={o.methods.gap} />
-            <Kpi icon={Cog} color={C.cyan} label="Efficiency Gap" value={pct0(o.eff_gap_pct)} tone={isNum(o.eff_gap_pct) ? (o.eff_gap_pct < 0 ? 'red' : 'green') : 'muted'} sub="vs. matched offset average" info={o.methods.efficiency_gap} />
+            <Kpi icon={Cog} color={C.cyan} label="Efficiency Gap" value={pct0(o.eff_gap_pct)} tone={isNum(o.eff_gap_pct) ? (o.eff_gap_pct < 0 ? 'red' : 'green') : 'muted'} sub="vs. offset average" info={o.methods.efficiency_gap} />
             <Kpi icon={Link} color={C.cyan} label="Similarity Score" value={o.best ? `${fmt(o.best.similarity, 0)}%` : '--'} tone={o.best ? (o.best.similarity >= 75 ? 'green' : 'yellow') : 'muted'}
                 sub={o.best ? `${o.best.similarity >= 75 ? 'High' : 'Partial'} match (${bestName})` : 'No offsets'} info={o.methods.similarity} />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.15fr 1fr 1fr', height: U(205) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.15fr 1fr 1fr', height: U(212) }}>
             <Panel title="Offset Well Comparison" sub="(ROP vs Depth, 25 m bins)"><OffsetRopChart off={o} u={u} /></Panel>
             <Panel title="Formation Section Comparison">
                 {o.sections?.length && o.best ? <table className="pi-table pi-num-table"><thead><tr><th>Section</th><th>Current ROP</th><th>Best Offset ROP</th><th>Gap (%)</th></tr></thead><tbody>
@@ -266,7 +266,7 @@ function Offset({ data, u }) {
                 {o.benchmark?.length > 0 && <p className="ds-note">Arrows show where the offset value was higher (▲) or lower — a difference, not a recommendation.</p>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.8fr 1.24fr 1.02fr 1fr', height: U(205) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.3fr 1.05fr 1.6fr 1fr', height: U(236) }}>
             <Panel title="ROP Benchmark Trend" sub="(average ROP to depth)"><OffsetRopChart off={o} u={u} cumulative /></Panel>
             <Panel title="Performance Gap by Section">
                 {gapRows.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={gapRows} layout="vertical" margin={{ top: 4, right: 34, bottom: 10, left: 0 }} barCategoryGap="25%">
@@ -322,12 +322,12 @@ function Anomaly({ data, u }) {
     return <div className="ds-grid">
         <div className="ds-kpis" style={{ gridTemplateColumns: '1fr 1fr 1.08fr 1fr 1fr', height: U(72) }}>
             <Kpi icon={AlertTriangle} color={C.red} bg="rgba(244,63,94,0.12)" label="Anomalies Active" value={an.active.length} tone={an.active.length ? 'red' : 'green'} sub={`${an.events.length} in period`} />
-            <Kpi icon={Siren} color={C.red} bg="rgba(244,63,94,0.12)" label="Critical Alerts" value={crit} tone={crit ? 'red' : 'green'} sub="analytics alerts, not rig alarms" />
-            <Kpi icon={ShieldCheck} color={C.green} label="Sensor Health (data availability)" value={isNum(avail) ? `${fmt(avail, 0)}%` : '--'} tone="green" sub={`${okTags} / ${cfgTags} signals OK`} />
+            <Kpi icon={Siren} color={C.red} bg="rgba(244,63,94,0.12)" label="Critical Alerts" value={crit} tone={crit ? 'red' : 'green'} sub="not rig alarms" />
+            <Kpi icon={ShieldCheck} color={C.green} label="Data Availability" value={isNum(avail) ? `${fmt(avail, 0)}%` : '--'} tone="green" sub={`${okTags} / ${cfgTags} signals OK`} />
             <Kpi icon={Brain} color={C.purple} bg="rgba(168,85,247,0.14)" label="Model Confidence" value={<span className="pi-goal is-muted">Not validated</span>} tone="muted" sub="no labelled outcomes" />
             <Kpi icon={BarChart3} color={C.cyan} label="Event Rate" value={`${fmt(an.event_rate_per_h, 2)} / hr`} tone="cyan" sub="selected period" />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.12fr 1.12fr 1fr', height: U(195) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.12fr 1.12fr 1fr', height: U(266) }}>
             <Panel title="Real-time Anomaly Status" tag={[an.method, 'meas']}>
                 <table className="pi-table pi-num-table"><thead><tr><th>Parameter</th><th>Value</th><th>Baseline</th><th>Deviation</th><th>Status</th></tr></thead><tbody>
                     {an.status.map(s => { const [f, unit, d] = conv(s); const [tone, I] = LV[s.status] || ['muted', MinusCircle];
@@ -344,7 +344,7 @@ function Anomaly({ data, u }) {
             </Panel>
             <Panel title="Parameter Deviation" sub="(Current vs Baseline)">
                 {devRows.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={devRows} layout="vertical" margin={{ top: 4, right: 40, bottom: 10, left: 0 }}>
-                    <CartesianGrid stroke={GRID} horizontal={false} /><XAxis type="number" domain={[dm => Math.min(-10, Math.floor(dm)), dm => Math.max(10, Math.ceil(dm))]} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID}
+                    <CartesianGrid stroke={GRID} horizontal={false} /><XAxis type="number" domain={[dm => Math.min(-10, Math.floor(dm * 1.5)), dm => Math.max(10, Math.ceil(dm * 1.5))]} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID}
                         label={{ value: 'Deviation (%)', position: 'insideBottom', offset: -6, fill: AXIS, fontSize: fs }} />
                     <YAxis type="category" dataKey="name" width={70 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} />
                     <ReferenceLine x={0} stroke="#cbd5e1" /><Tooltip contentStyle={TIP} formatter={v => `${fmt(v, 1)} %`} isAnimationActive={false} />
@@ -353,7 +353,7 @@ function Anomaly({ data, u }) {
                 </BarChart></ResponsiveContainer> : <NA>No parameter evaluated in the current operation.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.6fr 1fr 1.45fr', height: U(160) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.6fr 1fr 1.45fr', height: U(182) }}>
             <Panel title="Event Timeline" sub="(selected period)">
                 {tlRows.length ? <div className="pi-evtl">
                     <div className="pi-evtl-legend"><span><i style={{ background: C.yellow }} />Watch</span><span><i style={{ background: C.red }} />Critical</span></div>
@@ -377,7 +377,7 @@ function Anomaly({ data, u }) {
                 </tbody></table></div> : <NA>No anomaly events in the selected period.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.04fr 1fr', height: U(105) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.04fr 1fr', height: U(126) }}>
             <Panel title="Recommended Actions" sub="(verification steps)"><Numbered items={an.hints.map(h => h.action).concat(an.active.length ? [] : ['Continue routine monitoring; no active anomaly.'])} /></Panel>
             <Panel title="Confidence / Data Quality">
                 <div className="pi-rings">

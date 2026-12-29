@@ -30,13 +30,14 @@
 .ds-kpi-text span { color: #dbe7f5; font-size: max(10.5px, calc(var(--u) * 12.5px)); line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ds-kpi-text strong { font-size: max(17px, calc(var(--u) * 24px)); font-weight: 800; color: #fff; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ds-kpi-text strong small { font-size: 62%; font-weight: 500; margin-left: 4px; color: #e2ecf7; }
-.ds-kpi-text em { font-style: normal; font-weight: 700; font-size: max(10px, calc(var(--u) * 12px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-kpi-text em { font-style: normal; font-weight: 700; font-size: max(10px, calc(var(--u) * 12px)); line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ds-kpis[style*="repeat(7"] .ds-kpi-text strong { font-size: max(15px, calc(var(--u) * 21px)); }
 .ds-est { font-style: normal; font-size: 80%; color: var(--st-warn); border: 1px solid #a16207; border-radius: 3px; padding: 0 3px; margin-left: 5px; }
 .is-ok { color: var(--st-ok); } .is-warn { color: var(--st-warn); } .is-bad { color: var(--st-alarm); } .is-info { color: #38bdf8; } .is-muted { color: var(--mut); }
 .tx-ok, .tx-green { color: var(--st-ok); font-weight: 700; } .tx-bad, .tx-red { color: var(--st-alarm); font-weight: 700; } .tx-cyan, .tx-info { color: #38bdf8; font-weight: 700; } .tx-muted { color: var(--mut); } .tx-warn { color: var(--st-warn); font-weight: 700; }
 .ds-panel { background: linear-gradient(#08203b, #061629); border: 1px solid var(--bd); border-radius: 5px; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .ds-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: calc(var(--u) * 6px) calc(var(--u) * 9px) calc(var(--u) * 2px); }
-.ds-panel > header h3 { margin: 0; font-size: max(12px, calc(var(--u) * 15px)); font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-panel > header h3 { margin: 0; font-size: max(12px, calc(var(--u) * 15px)); font-weight: 700; color: #fff; line-height: 1.2; }
 .ds-panel > header h3 small { font-weight: 500; color: #dbe7f5; font-size: 88%; }
 .ds-tag { font-size: max(9.5px, calc(var(--u) * 10.5px)); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
 .ds-tag.is-est { color: var(--st-warn); border: 1px solid #a16207; } .ds-tag.is-meas { color: var(--st-ok); border: 1px solid #047857; }
@@ -55,9 +56,10 @@
 .ds-phase-strip { display: flex; height: calc(var(--u) * 22px); }
 .ds-phase-strip i { display: block; min-width: 4px; }
 .ds-phase-labels { display: flex; }
-.ds-phase-labels div { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; border-right: 1px solid #16385e; padding: 2px 2px 0; }
+.ds-phase-labels div { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; border-right: 1px solid #16385e; padding: 2px 2px 0; }
 .ds-phase-labels div:last-child { border-right: 0; }
-.ds-phase-labels span { color: #dbe7f5; font-size: max(9.5px, calc(var(--u) * 11px)); line-height: 1.15; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ds-phase-labels span { color: #dbe7f5; font-size: max(9.5px, calc(var(--u) * 11px)); line-height: 1.15; }
+.ds-phase-labels i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 .ds-phase-labels b { font-size: max(12px, calc(var(--u) * 15px)); font-weight: 800; }
 .ds-steps { display: flex; justify-content: space-between; position: relative; padding: 0 calc(var(--u) * 4px); }
 .ds-steps::before { content: ""; position: absolute; left: 6%; right: 6%; top: calc(var(--u) * 14px); height: 3px; background: #334155; }
@@ -80,14 +82,15 @@
 .ds-table { width: 100%; border-collapse: collapse; font-size: max(10.5px, calc(var(--u) * 11.5px)); }
 .ds-table th { position: sticky; top: 0; background: #0b2747; color: #fff; font-weight: 700; text-align: left; padding: calc(var(--u) * 3px) 6px; border-bottom: 1px solid #1e4b7a; white-space: nowrap; }
 .ds-table td { padding: calc(var(--u) * 2.2px) 5px; overflow: hidden; text-overflow: ellipsis; max-width: 16em; border-bottom: 1px solid #10304f; white-space: nowrap; color: #e2ecf7; }
+.ds-table td:nth-last-child(-n+2), .ds-table td:has(> span[title]) { white-space: normal; max-width: none; } /* event and remarks wrap */
 .ds-table-num td:not(:first-child), .ds-table-num th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .ds-kv, .ds-kv4 { width: 100%; border-collapse: collapse; font-size: max(10.5px, calc(var(--u) * 11.2px)); table-layout: fixed; line-height: 1.15; }
 .ds-kv td, .ds-kv4 td { padding: calc(var(--u) * 1px) 5px; border-bottom: 1px solid #10304f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ds-kv td:first-child { width: 56%; }
+.ds-kv td:first-child { width: 56%; white-space: normal; }
 .ds-kv td:first-child, .ds-kv4 td:nth-child(odd) { color: #dbe7f5; }
 .ds-kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
 .ds-kv4 td:nth-child(even) { text-align: right; color: #fff; font-variant-numeric: tabular-nums; }
-.ds-body:has(> .ds-kv) { overflow: auto; }
+.ds-body:has(> table, > ul, > ol, > .pi-impact, > .ds-cond) { overflow: auto; } /* never cut off a row: scroll when it does not fit */
 /* checks */
 .ds-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(var(--u) * 4px); overflow: auto; }
 .ds-checks.cols-2 { grid-template-columns: 1fr 1fr; column-gap: 14px; }
@@ -98,7 +101,7 @@
 /* bars / donut */
 .ds-hbars { display: flex; flex-direction: column; justify-content: space-around; flex: 1; }
 .ds-hbars > div { display: grid; grid-template-columns: 34% 1fr 3.2em; align-items: center; gap: 6px; font-size: max(10.5px, calc(var(--u) * 12px)); }
-.ds-hbars span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-hbars span { line-height: 1.15; }
 .ds-hbars i { height: calc(var(--u) * 13px); background: #0b1f37; display: block; } .ds-hbars s { display: block; height: 100%; text-decoration: none; }
 .ds-hbars b { text-align: right; font-variant-numeric: tabular-nums; }
 .ds-donut-row { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 0; }

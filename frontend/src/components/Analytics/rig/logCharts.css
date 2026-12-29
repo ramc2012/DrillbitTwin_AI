@@ -1,0 +1,25 @@
+/* Shared Rig Analytics charts (logCharts.jsx) */
+.lc-box { position: relative; flex: 1; min-height: 0; min-width: 0; width: 100%; }
+.lc-box > svg { position: absolute; inset: 0; display: block; }
+.lc-box > svg:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.lc-tip { position: absolute; top: 4px; z-index: 5; pointer-events: none; background: #061325; border: 1px solid #2c5d8f; border-radius: 4px; padding: 5px 8px; font-size: 11.5px; color: #dbe7f5;
+  display: flex; flex-direction: column; gap: 1px; min-width: 130px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+.lc-tip b { color: #fff; }
+.lc-tip span { display: flex; justify-content: space-between; gap: 14px; white-space: nowrap; }
+.lc-tip em { font-style: normal; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lc-tip em.is-out { color: var(--st-warn); }
+.lc-key { position: absolute; right: 12px; top: 4px; display: flex; gap: 12px; font-size: max(10px, calc(var(--u) * 10.5px)); color: #dbe7f5; pointer-events: none; }
+.lc-key span, .lc-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.lc-key i { width: 16px; height: 3px; border-radius: 2px; } .lc-key i.is-dash { height: 0; border-top: 2px dashed #94a3b8; }
+.lc-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: max(10px, calc(var(--u) * 10.5px)); color: #dbe7f5; }
+.lc-legend i { width: 10px; height: 10px; border-radius: 2px; } .lc-legend i.is-dash { width: 16px; height: 0; border-top: 2px dashed #e2ecf7; border-radius: 0; }
+.lc-bars { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; gap: 2px; }
+.lc-bars > div { display: grid; grid-template-columns: 36% 1fr 4.4em 3.2em; align-items: center; gap: 7px; font-size: max(10.5px, calc(var(--u) * 11.5px)); color: #e2ecf7; }
+.lc-bars span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-bars i { height: calc(var(--u) * 12px); background: #0b2342; border-radius: 2px; overflow: hidden; }
+.lc-bars s { display: block; height: 100%; border-radius: 0 3px 3px 0; text-decoration: none; }
+.lc-bars b, .lc-bars em { text-align: right; font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-bars b { color: #fff; } .lc-bars em { color: #9fb3c8; }
+.lc-empty { margin: auto 0; color: #9fb3c8; border: 1px dashed #1e3a5f; border-radius: 4px; padding: 8px 10px; }
+.lc-line { margin: 0; color: #dbe7f5; font-size: max(10.5px, calc(var(--u) * 11.5px)); }
+.lc-line b { color: #fff; font-size: 115%; }

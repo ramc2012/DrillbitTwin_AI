@@ -4,13 +4,15 @@
 // "Apply to Scenario" only changes this on-screen analysis — nothing is written to the PLC or equipment.
 import React, { useId, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Scatter,
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Customized, Legend, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Scatter,
     ScatterChart, Tooltip, XAxis, YAxis, ZAxis, LabelList, Area } from 'recharts';
 import { Activity, AlertTriangle, BarChart3, CheckCircle2, CircleDot, Clock, Cog, Crosshair, Database, Disc3, Download, Droplets, Flame, Fuel, Gauge,
     Hourglass, Layers, Link2, MinusCircle, PlayCircle, Ruler, ShieldCheck, Target, Thermometer, Timer, TrendingUp, Waves, Zap } from 'lucide-react';
 import { C, NA, Panel, TimeChart, Table, U, heat, useBox, useUnit } from './drillstringTabs';
 import { downloadDrillPerfCsv, useEffective } from './rigApi';
-import { fmt, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { currentTz, fmt, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { timeTicks } from './chartMath';
+import { EndTags, LogStrips } from './logCharts';
 import './drillstring.css';
 import './wellbore.css';
 import './drillperf.css';
@@ -56,17 +58,18 @@ function AxesChart({ rows, domain, span, u, lines, legend = true, dots = false, 
     if (axes.length > 1) return <div className="ra-stack">{axes.map((a, i) => <div key={a}><AxesChart rows={rows} domain={domain} span={span} u={u} lines={lines.filter(l => l.axis === a)}
         legend={legend} dots={dots} hideTime={i < axes.length - 1} syncId={ownSync} /></div>)}</div>;
     const last = k => { for (let i = rows.length - 1; i >= 0; i -= 1) if (isNum(rows[i][k])) return rows[i]; return null; };
+    const tags = lines.map(l => [l, last(l.key)]).filter(([, p]) => p).map(([l, p]) => ({ key: l.key, axis: l.axis, t: p.t, v: p[l.key], color: l.color, digits: l.digits ?? 1 }));
+    const dom = [domain[0], domain[1] + (domain[1] - domain[0]) * 0.1];   // room for the latest values
     return <ResponsiveContainer width="100%" height="100%"><ComposedChart data={rows} syncId={syncId} syncMethod="value" margin={{ top: 4, right: 4, bottom: hideTime ? 2 : 0, left: 0 }}>
         <CartesianGrid stroke={GRID} />
-        <XAxis dataKey="t" type="number" scale="time" domain={domain} allowDataOverflow hide={hideTime} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
+        <XAxis dataKey="t" type="number" scale="time" domain={dom} allowDataOverflow hide={hideTime} ticks={timeTicks(domain[0], domain[1], currentTz())} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
         {axes.map((a, i) => { const l = lines.find(x => x.axis === a); return <YAxis key={a} yAxisId={a} orientation={i % 2 ? 'right' : 'left'} width={(i < 2 ? 40 : 34) * u}
             tick={{ fill: AXIS, fontSize: fs }} tickCount={4} stroke={GRID} domain={l.domain || ['auto', 'auto']} tickFormatter={v => fmt(v, l.tickDigits ?? 0)}
             label={!syncId && i < 2 ? { value: l.axisLabel || a, angle: i % 2 ? 90 : -90, position: i % 2 ? 'insideRight' : 'insideLeft', fill: AXIS, fontSize: fs - 1, style: { textAnchor: 'middle' } } : undefined} />; })}
         <Tooltip contentStyle={TIP} labelFormatter={fmtMs} formatter={(v, n) => [fmt(v, 2), n]} isAnimationActive={false} />
         {legend && <Legend verticalAlign="top" height={18 * u} iconType="square" iconSize={9} wrapperStyle={{ fontSize: fs }} />}
         {lines.map(l => <Line key={l.key} yAxisId={l.axis} dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={1.6} dot={dots ? { r: 1.8, fill: l.color } : false} isAnimationActive={false} connectNulls={false} />)}
-        {lines.map(l => { const p = last(l.key); return p ? <ReferenceDot key={`e${l.key}`} yAxisId={l.axis} x={p.t} y={p[l.key]} r={3} fill={l.color} stroke="none"
-            label={{ value: fmt(p[l.key], l.digits ?? 1), position: 'left', fill: l.color, fontSize: fs, fontWeight: 700 }} /> : null; })}
+        {tags.length > 0 && <Customized component={<EndTags fs={fs} tags={tags} />} />}
     </ComposedChart></ResponsiveContainer>;
 }
 
@@ -95,7 +98,9 @@ export function DpPage({ tab, tabs, data, error }) {
 }
 
 // ================================================================== 1. OVERVIEW
-const PARAMS = [['wob', 'WOB', 't', C.yellow, 1], ['rpm', 'RPM', 'rpm', C.blue, 0], ['spp_bar', 'SPP', 'bar', C.green, 0], ['torque_knm', 'Torque', 'kNm', C.red, 1], ['flow_lpm', 'Flow', 'L/min', C.cyan, 0]];
+// key, label, unit, digits, approved limit, factor from the limit's unit
+const PARAMS = [['rop', 'ROP', 'm/hr', 1, 'rop', 1], ['wob', 'WOB', 't', 1, 'wob', 1], ['rpm', 'RPM', 'rpm', 0, 'rpm', 1], ['torque_knm', 'Torque', 'kNm', 1, 'torque', 1],
+    ['spp_bar', 'SPP', 'bar', 0, 'spp', PSI_BAR], ['flow_lpm', 'Flow', 'L/min', 0, 'flow_in', GPM_LPM]];
 
 function ObservedMap({ data, u }) {
     if (!data.map.available) return <NA>{data.map.reason}</NA>;
@@ -124,6 +129,8 @@ function MapDrawing({ data, u }) {
     </svg></div>;
 }
 
+const BIT_STRIPS = [{ key: 'rop', label: 'ROP', unit: 'm/hr', digits: 1 }, { key: 'mse_mpa', label: 'MSE', unit: 'MPa', digits: 0 }, { key: 'wob', label: 'WOB', unit: 't', digits: 1 }, { key: 'torque_knm', label: 'Torque', unit: 'kNm', digits: 1 }];
+
 function BitMini({ data, u, domain }) {
     const b = data.bit;
     const [k, setK] = useState(null);
@@ -142,8 +149,7 @@ function BitMini({ data, u, domain }) {
                 <I style={{ color: col }} /><span>{l}<b>{v}{un && <small> {un}</small>}</b></span></div>)}
         </div>
         <div className="dp-bittrend"><h4>Bit Performance Trend <small>(current run, on-bottom)</small></h4>
-            {tr.some(x => isNum(x.rop)) ? <AxesChart rows={tr} domain={[tr[0].t, tr[tr.length - 1].t]} span={tr[tr.length - 1].t - tr[0].t} u={u} dots
-                lines={[{ key: 'rop', name: 'ROP (m/hr)', color: C.blue, axis: 'rop', axisLabel: 'ROP (m/hr)' }, { key: 'mse_mpa', name: 'MSE (MPa)', color: C.yellow, axis: 'mse', axisLabel: 'MSE (MPa)', digits: 0 }]} />
+            {tr.some(x => isNum(x.rop)) ? <LogStrips rows={tr} strips={BIT_STRIPS.slice(0, 2)} domain={[tr[0].t, tr[tr.length - 1].t]} u={u} label="Bit performance over the current run" />
                 : <NA>{isCur ? 'No drilling in this run window.' : 'Trend shown for the current run only; see Bit Performance for run statistics.'}</NA>}
         </div>
     </div>;
@@ -151,14 +157,11 @@ function BitMini({ data, u, domain }) {
 
 function Overview({ data, u, domain, span, series, fs }) {
     const c = data.current, r = data.reasons;
-    const [sel, setSel] = useState('all');
-    const norm = useMemo(() => {
-        if (sel !== 'all') return null;
-        const rng = {}; PARAMS.forEach(([k]) => { const v = series.map(s => s[k]).filter(isNum); rng[k] = v.length ? [Math.min(...v), Math.max(...v)] : null; });
-        return series.map(s => { const o = { t: s.t }; PARAMS.forEach(([k]) => { const g = rng[k]; o[k] = g && isNum(s[k]) ? (g[1] > g[0] ? (100 * (s[k] - g[0])) / (g[1] - g[0]) : 50) : null; o[`${k}_v`] = s[k]; }); return o; });
-    }, [series, sel]);
-    const pick = PARAMS.find(p => p[0] === sel);
-    const perfCol = v => (v >= 85 ? 'linear-gradient(90deg,#10e39a,#2ef5a8)' : v >= 60 ? 'linear-gradient(90deg,#eab308,#facc15)' : 'linear-gradient(90deg,#f97316,#fb7185)');
+    const env = data.envelope;
+    const strips = useMemo(() => PARAMS.map(([key, label, unit, digits, limit, f]) => ({ key, label: `${label}`, unit, digits, lo: mul(env?.[limit]?.min, f), hi: mul(env?.[limit]?.max, f) })), [env]);
+    const byDepth = useMemo(() => (data.comparable || []).filter(x => isNum(x.md)).sort((a, b) => a.md - b.md), [data.comparable]);
+    const depthStrips = useMemo(() => [{ key: 'rop', label: 'ROP', unit: 'm/hr', digits: 1, lo: env?.rop?.min, hi: env?.rop?.max }, { key: 'mse_mpa', label: 'MSE', unit: 'MPa', digits: 0 }]
+        .filter(s => byDepth.some(r => isNum(r[s.key]))), [env, byDepth]);
     const conv = { flow_in: [GPM_LPM, 'L/min', 0], spp: [PSI_BAR, 'bar', 0] };
     return <div className="ds-grid">
         <div className="dp-ovtop">
@@ -181,30 +184,21 @@ function Overview({ data, u, domain, span, series, fs }) {
             </Panel>
         </div>
         <div className="ds-row" style={{ gridTemplateColumns: '1.34fr 1fr 1.36fr', height: U(206) }}>
-            <Panel title="ROP, WOB & Torque Trend" sub="(on-bottom, time bins)">
-                {series.some(s => isNum(s.rop)) ? <AxesChart rows={series} domain={domain} span={span} u={u}
-                    lines={[{ key: 'rop', name: 'ROP (m/hr)', color: C.blue, axis: 'rop', axisLabel: 'ROP (m/hr)' }, { key: 'wob', name: 'WOB (t)', color: C.yellow, axis: 'wob', axisLabel: 'WOB (t)' },
-                        { key: 'torque_knm', name: 'Torque (kNm)', color: '#e2e8f0', axis: 'tq', axisLabel: 'Torque (kNm)' }]} /> : <NA>No drilling in the selected period.</NA>}
+            <Panel title="ROP and MSE by Depth" sub="(1 m rotary intervals, depth in m)">
+                {byDepth.length > 1 ? <LogStrips depth rows={byDepth} strips={depthStrips} domain={[byDepth[0].md, byDepth[byDepth.length - 1].md]} u={u} label="Rate of penetration and mechanical specific energy against depth" />
+                    : <NA>No rotary drilling recorded in this section yet.</NA>}
             </Panel>
             <Panel title="WOB vs RPM Optimization Map" sub="(observed ROP)" tag={['association']}><ObservedMap data={data} u={u} />
                 <div className="dp-mapleg"><span><i className="dp-sw" /> median ROP (low→high)</span><span><i className="dp-dot" /> current</span><span><i className="dp-env" /> approved envelope</span></div></Panel>
             <Panel title="Performance Indicators" sub="(defined measures)">
                 <div className="rp-ind dp-perf">{data.performance.map(p => <div key={p.key} title={p.basis}><span />{/* slot */}<span>{p.label}</span>
-                    {isNum(p.value) ? <><i><s style={{ width: `${Math.max(0, Math.min(100, p.value))}%`, background: perfCol(p.value) }} /></i><b>{fmt(p.value, 0)}%</b></> : <em>{p.reason}</em>}</div>)}</div>
+                    {isNum(p.value) ? <><i><s style={{ width: `${Math.max(0, Math.min(100, p.value))}%` }} /></i><b>{fmt(p.value, 0)}%</b></> : <em>{p.reason}</em>}</div>)}</div>
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1.08fr', height: U(222) }}>
-            <Panel title="Drilling Parameter Trends" sub={`(${sel === 'all' ? 'normalised to period range' : pick[2]})`} tag={null}>
-                <div className="dp-selrow"><select value={sel} onChange={e => setSel(e.target.value)} aria-label="Parameter">
-                    <option value="all">All parameters (0–100 % of period range)</option>{PARAMS.map(([k, l, un]) => <option key={k} value={k}>{l} ({un})</option>)}</select></div>
-                {sel === 'all' ? <ResponsiveContainer width="100%" height="100%"><LineChart data={norm} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                    <CartesianGrid stroke={GRID} /><XAxis dataKey="t" type="number" scale="time" domain={domain} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
-                    <YAxis width={36 * u} domain={[0, 100]} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: '% of range', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } }} />
-                    <Tooltip contentStyle={TIP} labelFormatter={fmtMs} formatter={(v, n, p) => { const pp = PARAMS.find(x => x[1] === n.split(' ')[0]); return [`${fmt(p.payload[`${pp[0]}_v`], pp[4])} ${pp[2]}`, n]; }} isAnimationActive={false} />
-                    <Legend verticalAlign="top" height={18 * u} iconType="square" iconSize={9} wrapperStyle={{ fontSize: fs }} />
-                    {PARAMS.map(([k, l, un, col]) => <Line key={k} dataKey={k} name={`${l} (${un})`} stroke={col} dot={{ r: 1.5, fill: col }} isAnimationActive={false} />)}
-                </LineChart></ResponsiveContainer>
-                    : <TimeChart rows={series} domain={domain} span={span} u={u} digits={pick[4]} yLeft={{ label: `${pick[1]} (${pick[2]})` }} lines={[{ key: pick[0], name: `${pick[1]} (${pick[2]})`, color: pick[3], dots: true }]} />}
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1.08fr', height: U(262) }}>
+            <Panel title="Drilling Parameters against Approved Range" sub="(drilling means)">
+                {series.some(x => isNum(x.rop) || isNum(x.wob)) ? <LogStrips rows={series} strips={strips} domain={domain} u={u} label="Drilling parameters over time with their approved ranges" /> : <NA>No drilling in the selected period.</NA>}
+                <p className="ds-note">Shaded = approved range. Amber = outside it.</p>
             </Panel>
             <Panel title="Bit Performance"><BitMini data={data} u={u} domain={domain} /></Panel>
         </div>
@@ -316,7 +310,9 @@ function BitPage({ data, u, fs }) {
     const st = run.stats || {}, i = run.info;
     const tr = (b.trend || []).map(x => ({ ...x, t: x.t * 1000 }));
     const bitDepth = run.in_hole ? data.current.bit_md : run.md_out;
-    const ropClass = v => (v < 10 ? C.red : v < 20 ? C.yellow : v < 30 ? C.blue : v < 40 ? C.green : '#5eead4');
+    // one hue, dark = slow, light = fast: speed is not an alarm
+    const ROP_BANDS = [[10, '< 10', heat(0.1)], [20, '10–20', heat(0.35)], [30, '20–30', heat(0.58)], [40, '30–40', heat(0.8)], [Infinity, '> 40', heat(1)]];
+    const ropClass = v => ROP_BANDS.find(b => !(v >= b[0]))[2];
     const fit = b.fit;
     const wobLine = fit ? [{ wob: fit.x0, fit: fit.a + fit.b * fit.x0 }, { wob: fit.x1, fit: fit.a + fit.b * fit.x1 }] : [];
     const comp = b.comparison.filter(x => x.comparable);
@@ -345,9 +341,7 @@ function BitPage({ data, u, fs }) {
                 ].map(([k, v]) => <tr key={k} title={k === 'IADC Code' ? run.iadc.reason || 'Format valid for the recorded bit type' : undefined}><td>{k}</td><td className={v == null ? 'tx-muted' : ''}>{v ?? 'not recorded'}</td></tr>)}</tbody></table>
             </Panel>
             <Panel title="Bit Performance Trend" sub="(current run, on-bottom)">
-                {tr.some(x => isNum(x.rop)) ? <AxesChart rows={tr} domain={[tr[0].t, tr[tr.length - 1].t]} span={tr[tr.length - 1].t - tr[0].t} u={u} dots
-                    lines={[{ key: 'rop', name: 'ROP (m/hr)', color: C.blue, axis: 'rop', axisLabel: 'ROP (m/hr)' }, { key: 'mse_mpa', name: 'MSE (MPa)', color: C.green, axis: 'mse', axisLabel: 'MSE (MPa)', digits: 0 },
-                        { key: 'wob', name: 'WOB (t)', color: C.yellow, axis: 'wob' }, { key: 'torque_knm', name: 'Torque (kNm)', color: C.red, axis: 'tq' }]} /> : <NA>No drilling in the current run window.</NA>}
+                {tr.some(x => isNum(x.rop)) ? <LogStrips rows={tr} strips={BIT_STRIPS} domain={[tr[0].t, tr[tr.length - 1].t]} u={u} label="Bit performance over the current run" /> : <NA>No drilling in the current run window.</NA>}
             </Panel>
             <Panel title="Bit Wear Trend" sub="(IADC dull grades)" tag={['record']}>
                 {b.wear_points.length ? <ResponsiveContainer width="100%" height="100%"><ComposedChart data={b.wear_points} margin={{ top: 8, right: 10, bottom: 0, left: 0 }}>
@@ -361,23 +355,23 @@ function BitPage({ data, u, fs }) {
             <Panel title="Depth vs ROP" sub="(1-m intervals, current run)">
                 {b.scatter.length ? <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{ top: 4, right: 8, bottom: 8, left: 0 }}>
                     <CartesianGrid stroke={GRID} /><XAxis type="number" dataKey="md" domain={['auto', 'auto']} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'Bit Depth (m)', position: 'insideBottom', offset: -4, fill: AXIS, fontSize: fs }} tickFormatter={v => fmt(v, 0)} />
-                    <YAxis type="number" dataKey="rop" width={34 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
+                    <YAxis type="number" dataKey="rop" width={44 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
                     <ZAxis range={[14, 14]} /><Tooltip contentStyle={TIP} formatter={v => fmt(v, 1)} isAnimationActive={false} />
                     <Scatter data={b.scatter} isAnimationActive={false}>{b.scatter.map((p, k) => <Cell key={k} fill={ropClass(p.rop)} />)}</Scatter>
                 </ScatterChart></ResponsiveContainer> : <NA>No drilled intervals in the current run.</NA>}
-                <div className="dp-rleg">{[['< 10', C.red], ['10–20', C.yellow], ['20–30', C.blue], ['30–40', C.green], ['> 40', '#5eead4']].map(([l, col]) => <span key={l}><i style={{ background: col }} />{l}</span>)}</div>
+                <div className="dp-rleg">{ROP_BANDS.map(([, l, col]) => [l, col]).map(([l, col]) => <span key={l}><i style={{ background: col }} />{l}</span>)}</div>
             </Panel>
             <Panel title="WOB vs ROP" sub="(rotary)" tag={fit ? [`R² = ${fmt(fit.r2, 2)} · association`] : null}>
                 {b.scatter.length ? <ResponsiveContainer width="100%" height="100%"><ComposedChart margin={{ top: 4, right: 8, bottom: 8, left: 0 }}>
                     <CartesianGrid stroke={GRID} /><XAxis type="number" dataKey="wob" domain={['auto', 'auto']} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'WOB (t)', position: 'insideBottom', offset: -4, fill: AXIS, fontSize: fs }} />
-                    <YAxis type="number" dataKey="rop" width={34 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} />
+                    <YAxis type="number" dataKey="rop" width={44 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} />
                     <Tooltip contentStyle={TIP} formatter={v => fmt(v, 1)} isAnimationActive={false} />
                     <Scatter data={b.scatter.filter(p => isNum(p.wob))} isAnimationActive={false}>{b.scatter.filter(p => isNum(p.wob)).map((p, k) => <Cell key={k} fill={ropClass(p.rop)} />)}</Scatter>
                     {fit && <Line data={wobLine} dataKey="fit" stroke="#e2e8f0" strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
                 </ComposedChart></ResponsiveContainer> : <NA>No drilled intervals.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.1fr 1.05fr 0.8fr', height: U(150) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.1fr 1.05fr 0.8fr', height: U(168) }}>
             <Panel title="Bit Run Comparison" sub={comp.length ? `(vs ${comp.length} comparable: same size & type)` : ''}>
                 {comp.length ? <><div className="dp-cmp">{cmpRows.map(m => { const mx = Math.max(m.current || 0, m.other || 0) || 1; return <div key={m.name} title="Each metric on its own scale">
                     <div className="dp-cmpbars">{[['current', '#1e90ff'], ['other', '#64748b']].map(([k, col]) => <div key={k}><b>{isNum(m[k]) ? fmt(m[k], m.d) : 'n/a'}</b><i style={{ height: `${(100 * (m[k] || 0)) / mx}%`, background: col }} /></div>)}</div>
@@ -412,7 +406,7 @@ function density(points, xk, yk) {
     const mx = Math.max(...Object.values(g));
     return points.map(p => ({ ...p, d: g[key(p)] / mx }));
 }
-const dcol = d => `hsl(${240 - 240 * d}, 85%, 55%)`;
+const dcol = d => heat(0.25 + 0.75 * d);   // few points dark, many points light
 
 function Dysf({ data, u, fs }) {
     const d = data.dysfunction;
@@ -433,14 +427,14 @@ function Dysf({ data, u, fs }) {
             {kp('surge', Droplets, C.blue, 'Pressure Surge Index')}
             {kp('flow_inst', Thermometer, C.red, 'Flow Instability')}
             <div className="ds-kpi dp-kpi" title={d.score_method}><span className="dp-tile" style={{ color: C.green, background: `${C.green}1f`, borderColor: `${C.green}55` }}><Cog /></span>
-                <div className="ds-kpi-text"><span>Dysfunction Risk (indicator)</span>
+                <div className="ds-kpi-text"><span>Risk Indicator</span>
                     <div className={`dp-riskbar is-${BAND_TONE[d.band] || 'muted'}`}><b>{d.band || 'No score'}</b>{isNum(d.score) && <i style={{ width: `${d.score}%` }} />}</div>
-                    <em className="is-muted">{isNum(d.score) ? `score ${fmt(d.score, 0)}/100, not a probability` : 'needs ≥ 2 evaluable indicators'}</em></div></div>
+                    <em className="is-muted">{isNum(d.score) ? `${fmt(d.score, 0)}/100, not a probability` : 'needs ≥ 2 evaluable indicators'}</em></div></div>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.5fr 1fr', height: U(214) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.5fr 1fr', height: U(246) }}>
             <Panel title="1. Dysfunction Indicators" sub={`(${d.source || 'no high-rate source'}, ${d.window_s} s windows)`} tag={d.simulated ? ['simulated stream'] : null}>
                 {wins.length ? <AxesChart rows={wins} domain={dom} span={dom[1] - dom[0]} u={u}
-                    lines={[{ key: 'ssi', name: 'Stick-slip index', color: C.red, axis: 'idx', axisLabel: 'Index (–)', tickDigits: 2, digits: 2 }, { key: 'tq_osc', name: 'Torque osc. (%)', color: C.yellow, axis: 'pct', axisLabel: '%' },
+                    lines={[{ key: 'ssi', name: 'Stick-slip index', color: C.red, axis: 'idx', axisLabel: 'Index (–)', tickDigits: 2, digits: 2 }, { key: 'tq_osc', name: 'Torque osc. (%)', color: C.yellow, axis: 'pct', axisLabel: '%', tickDigits: 1 },
                         { key: 'vib', name: 'Vibration (g RMS)', color: C.blue, axis: 'g', tickDigits: 2, digits: 2 }, { key: 'surge', name: 'Pressure surge index', color: C.green, axis: 'idx', digits: 2 },
                         { key: 'flow_inst', name: 'Flow instability (%)', color: C.cyan, axis: 'pct', digits: 1 }]} />
                     : <NA>{d.rate_reason || 'No evaluable windows in the selected period.'}</NA>}
@@ -457,11 +451,11 @@ function Dysf({ data, u, fs }) {
             <Panel title="3. Torque vs RPM" sub="(surface, high-rate)">
                 {pts.length ? <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{ top: 4, right: 8, bottom: 8, left: 0 }}>
                     <CartesianGrid stroke={GRID} /><XAxis type="number" dataKey="rpm" tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} domain={['auto', 'auto']} label={{ value: 'RPM (surface)', position: 'insideBottom', offset: -4, fill: AXIS, fontSize: fs }} />
-                    <YAxis type="number" dataKey="tq" width={34 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} domain={['auto', 'auto']} label={{ value: 'Torque (kNm)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
+                    <YAxis type="number" dataKey="tq" width={46 * u} tickFormatter={v => fmt(v, 1)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} domain={['auto', 'auto']} label={{ value: 'Torque (kNm)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
                     <ZAxis range={[10, 10]} /><Tooltip contentStyle={TIP} formatter={v => fmt(v, 1)} isAnimationActive={false} />
                     <Scatter data={pts} isAnimationActive={false}>{pts.map((p, k) => <Cell key={k} fill={dcol(p.d)} />)}</Scatter>
                 </ScatterChart></ResponsiveContainer> : <NA>{d.rate_reason || 'Needs rotary drilling with verified torque unit in the high-rate window.'}</NA>}
-                <p className="ds-note">Colour = point density. Surface variability, not confirmed downhole stick-slip.</p>
+                <p className="ds-note">Lighter = more readings. Surface variability, not confirmed downhole stick-slip.</p>
             </Panel>
             <Panel title="4. WOB vs ROP" sub="(1-m rotary intervals)">
                 {wr.length ? <ResponsiveContainer width="100%" height="100%"><ScatterChart margin={{ top: 4, right: 8, bottom: 8, left: 0 }}>
@@ -469,7 +463,7 @@ function Dysf({ data, u, fs }) {
                     {d.wob_range && <ReferenceArea x1={d.wob_range.min ?? undefined} x2={d.wob_range.max ?? undefined} ifOverflow="extendDomain" fill="rgba(34,224,122,0.12)" stroke="rgba(34,224,122,0.5)"
                         label={{ value: 'Approved WOB range', fill: '#86efac', fontSize: fs, position: 'insideTop' }} />}
                     <XAxis type="number" dataKey="wob" tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} domain={['auto', 'auto']} label={{ value: 'WOB (t)', position: 'insideBottom', offset: -4, fill: AXIS, fontSize: fs }} />
-                    <YAxis type="number" dataKey="rop" width={34 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
+                    <YAxis type="number" dataKey="rop" width={44 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
                     <ZAxis range={[12, 12]} /><Tooltip contentStyle={TIP} formatter={v => fmt(v, 1)} isAnimationActive={false} />
                     <Scatter data={wr} isAnimationActive={false}>{wr.map((p, k) => <Cell key={k} fill={dcol(p.d)} />)}</Scatter>
                 </ScatterChart></ResponsiveContainer> : <NA>No rotary-drilling intervals in the period.</NA>}
@@ -478,7 +472,7 @@ function Dysf({ data, u, fs }) {
             <Panel title="5. Vibration Spectrum" sub={sp ? `(${fmtTime(sp.t)}, ${sp.fs} Hz, N ${sp.n}, Δf ${sp.df} Hz, ${sp.window})` : ''} tag={sp?.simulated ? ['simulated accelerometer'] : null}>
                 {sp ? <ResponsiveContainer width="100%" height="100%"><ComposedChart data={sp.points} margin={{ top: 16, right: 8, bottom: 8, left: 0 }}>
                     <CartesianGrid stroke={GRID} /><XAxis type="number" dataKey="f" domain={[0, sp.fmax]} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'Frequency (Hz)', position: 'insideBottom', offset: -4, fill: AXIS, fontSize: fs }} />
-                    <YAxis width={34 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} tickFormatter={v => fmt(v, 2)} label={{ value: 'Amplitude (g)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
+                    <YAxis width={50 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} tickFormatter={v => fmt(v, 2)} label={{ value: 'Amplitude (g)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8, style: { textAnchor: 'middle' } }} />
                     <Tooltip contentStyle={TIP} labelFormatter={v => `${v} Hz`} formatter={v => [`${fmt(v, 3)} g`, 'Amplitude']} isAnimationActive={false} />
                     <Line dataKey="a" stroke={C.cyan} dot={false} strokeWidth={1.2} isAnimationActive={false} />
                     {sp.peaks.slice(0, 3).map(p => <ReferenceDot key={p.f} x={p.f} y={p.a} r={3} fill={C.yellow} stroke="none" label={{ value: `${fmt(p.f, 0)} Hz`, fill: '#fde68a', fontSize: fs - 1, position: 'top' }} />)}

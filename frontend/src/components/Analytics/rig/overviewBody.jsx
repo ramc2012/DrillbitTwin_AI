@@ -2,12 +2,13 @@
 // (services/overview.py). Indicator rows show a value only where a documented formula has enough inputs; otherwise the
 // reason is shown. Advisories are rule-based from evidence — no set-point or equipment command is ever issued.
 import React, { useMemo, useState } from 'react';
-import { CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import { Activity, Anchor, AlertTriangle, ArrowDownToLine, CheckCircle2, CircleDot, Droplets, Gauge, Info, MinusCircle, RotateCw, Ruler, Waves, Weight, XCircle,
     Lightbulb, Zap } from 'lucide-react';
-import { C, NA, Panel, TimeChart, U, useUnit } from './drillstringTabs';
+import { C, NA, Panel, U, useUnit } from './drillstringTabs';
+import { ACTIVITY, activityColor, dropSpikes, wellProgress } from './chartMath';
+import { LogStrips, ProgressChart, TimeBars } from './logCharts';
 import { useSeriesRows , rangeParams, useApiGet, useSelection } from './rigApi';
-import { fmt, fmtDur, fmtMs, fmtTime, isNum, tickTime } from './format';
+import { fmt, fmtDur, fmtTime, isNum } from './format';
 import './drillstring.css';
 import './wellbore.css';
 import './overview.css';
@@ -15,9 +16,6 @@ import { DetailsButton, EvidenceModal } from './sheetsDetails';
 
 const PSI_BAR = 0.0689476;
 const GPM_LPM = 3.78541;
-const GRID = 'rgba(120, 160, 210, 0.14)';
-const AXIS = '#9fb3c8';
-const TIP = { backgroundColor: '#061325', border: '1px solid #1f6fb5', borderRadius: 4, fontSize: 11, padding: '4px 8px' };
 const TONE = { ok: C.green, warn: C.yellow, bad: C.red, info: C.cyan, muted: '#7b8ea5' };
 const STRIP = {
     depth: [ArrowDownToLine, C.cyan, 1, 'm', 0], bit_depth: [Anchor, C.blue, 1, 'm', 0], rop: [Activity, C.green, 1, 'm/hr', 1], wob: [Weight, C.purple, 1, 't', 1],
@@ -25,8 +23,6 @@ const STRIP = {
     flow_in: [Droplets, C.green, GPM_LPM, 'L/min', 0], spm: [Gauge, C.blue, 1, 'spm', 0],
 };
 const STATES = [['drilling', 'Drilling'], ['connection', 'Connection'], ['circulating', 'Circulating'], ['reaming', 'Reaming'], ['trip', 'Trip'], ['static', 'Static']];
-const ACT_C = { drilling: '#1e90ff', connection: '#22d3ee', circulation: '#22e07a', reaming: '#facc15', trip: '#f87171', ilt: '#fb923c', npt: '#f43f5e',
-    other: '#c4b5fd', unknown: '#64748b', no_data: '#334155' };
 const hms = s => (isNum(s) ? `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.round(s % 60)).padStart(2, '0')}` : '--:--:--');
 
 function IndexGauge({ ok, of }) {
@@ -51,18 +47,27 @@ export function OvBody({ data: raw, error, onJump }) {
     const dst = useApiGet('/analytics/data-status', rangeParams(selNd), [JSON.stringify(rangeParams(selNd)), !!noData]).data;
     const [ref, u] = useUnit();
     const [ev, setEv] = useState(null);   // evidence pop-up: { title, rows, method }
-    const fs = Math.max(10, Math.round(10 * u));
-    const rows = useSeriesRows(data);
+    const series = useSeriesRows(data);
     const domain = data?.available ? [data.start * 1000, data.stop * 1000] : [0, 1];
-    const span = domain[1] - domain[0];
+    const plan = useApiGet('/analytics/depth-days', selNd.well ? { well: selNd.well } : {}, [selNd.well, Math.floor((data?.stop || 0) / 600)]).data;
+    // a false depth reading would stretch the scale from 0 to total depth and flatten the real progress
+    const [rows, falseDepths] = useMemo(() => {
+        const slow = series.length > 1 ? (3 * (series[series.length - 1].t - series[0].t)) / series.length : 0;
+        const hole = dropSpikes(series, 'depth', 20, Math.max(90000, slow)), bit = dropSpikes(hole.rows, 'bit_depth', 20, Math.max(90000, slow));
+        return [bit.rows, Math.max(hole.removed, bit.removed)];
+    }, [series]);
     const ropRows = useMemo(() => (data?.rop_bins || []).map(x => ({ ...x, t: x.t * 1000 })), [data]);
     if (!data) return <div className="ds-page ov-page" ref={ref} style={{ '--u': u }}><NA>{error || 'Loading overview…'}</NA></div>;
     if (!data.available) return <div className="ds-page ov-page" ref={ref} style={{ '--u': u }}><NA>{data.reason}</NA></div>;
     const st = data.state, s = data.summary, act = data.activity;
-    const lastRop = [...ropRows].reverse().find(x => isNum(x.rop));
     const curOp = STATES.find(x => x[0] === st.state);
     const banTone = st.stale ? 'muted' : !curOp ? 'warn' : 'ok';
-    const actItems = act.items.filter(x => x.s > 0);
+    const actItems = act.items.filter(x => x.s > 0).map(x => ({ ...x, label: (ACTIVITY[x.key] || [x.label])[0], color: activityColor(x.key) }));
+    const progress = wellProgress(plan, data.server_time);
+    const onBottom = ropRows.some(x => isNum(x.rop));   // short periods have no footage-based ROP yet; the sensor reading is shown and named
+    const logStrips = [{ key: 'depth', label: 'Depth', unit: 'm', digits: 0, reversed: true, least: 10, second: { key: 'bit_depth', label: 'Bit' } },
+        { key: onBottom ? 'rop' : 'sensor', label: 'ROP', unit: 'm/hr', digits: 1, rows: ropRows }, { key: 'wob', label: 'WOB', unit: 't', digits: 1 }];
+    const gapText = isNum(progress.metres) ? `${fmt(Math.abs(progress.metres), 0)} m ${progress.metres < 0 ? 'behind' : 'ahead of'} plan${isNum(progress.days) ? ` · ${fmt(Math.abs(progress.days), 1)} days` : ''}` : null;
     const D = data.definitions || {};
     const win = `${fmtTime(data.start, true)} – ${fmtTime(data.stop, true)}`;
     const openStrip = p => setEv({ title: `${p.label} — evidence`, method: D.strip, rows: [['Value', isNum(p.value) ? `${fmt(p.value, 2)} ${p.unit}` : 'no valid sample'], ['Sample time', fmtTime(p.t, true)],
@@ -127,30 +132,16 @@ export function OvBody({ data: raw, error, onJump }) {
             </div>
         </div>
         {/* 3. charts */}
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 1fr 0.98fr', height: U(196) }}>
-            <Panel title="ROP Trend" sub="(on-bottom, time bins)" tag={lastRop ? [`${fmt(lastRop.rop, 1)} m/hr`, 'meas'] : null}>
-                {ropRows.some(x => isNum(x.rop)) ? <ResponsiveContainer width="100%" height="100%"><ComposedChart data={ropRows} margin={{ top: 4, right: 10, bottom: 0, left: 0 }}>
-                    <CartesianGrid stroke={GRID} /><XAxis dataKey="t" type="number" scale="time" domain={domain} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={36 * u} />
-                    <YAxis width={36 * u} domain={[0, 'auto']} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'ROP (m/hr)', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } }} />
-                    <Tooltip contentStyle={TIP} labelFormatter={fmtMs} formatter={(v, n) => [`${fmt(v, 1)} m/hr`, n]} isAnimationActive={false} />
-                    <Legend verticalAlign="top" height={16 * u} iconSize={9} wrapperStyle={{ fontSize: fs }} />
-                    <Line dataKey="rop" name="On-bottom ROP" stroke={C.blue} strokeWidth={2} dot={false} isAnimationActive={false} />
-                    <Line dataKey="sensor" name="ROP sensor (mean)" stroke="#94a3b8" strokeDasharray="3 3" dot={false} isAnimationActive={false} />
-                    {lastRop && <ReferenceDot x={lastRop.t} y={lastRop.rop} r={4} fill={C.blue} stroke="#fff" />}
-                </ComposedChart></ResponsiveContainer> : <NA>No drilling in the selected period.</NA>}
+        <div className="ds-row" style={{ gridTemplateColumns: '1.35fr 0.95fr 0.95fr', height: U(236) }}>
+            <Panel title="Drilling Log" sub={`(${s.label.toLowerCase()})`}>
+                {rows.length ? <LogStrips rows={rows} strips={logStrips} domain={domain} ribbon={data.timeline} u={u} label="Activity, depth, rate of penetration and weight on bit over time" /> : <NA>No samples in this period.</NA>}
+                {rows.length > 0 && <p className="ds-note">Depth: solid = hole, dashed = bit. ROP is {onBottom ? 'on-bottom' : 'the rig sensor reading'}.{falseDepths > 0 && ` ${falseDepths} false depth reading${falseDepths > 1 ? 's' : ''} not drawn.`}</p>}
             </Panel>
-            <Panel title="Depth Progress" sub="(depth increases downward)">
-                {rows.some(r => isNum(r.depth) || isNum(r.bit_depth)) ? <TimeChart rows={rows} domain={domain} span={span} u={u} reversed digits={0} pad={0.3} yLeft={{ label: 'Depth (m MD)' }}
-                    lines={[{ key: 'bit_depth', name: 'Bit depth', color: C.green }, { key: 'depth', name: 'Hole depth', color: C.blue }]} /> : <NA>No depth samples.</NA>}
+            <Panel title="Well Progress" sub={gapText ? '' : '(depth against days)'} action={gapText && <span className="ov-gap" title="Hole depth now against the straight line between programme milestones">{gapText}</span>}>
+                {progress.last ? <ProgressChart p={progress} u={u} /> : <NA>{plan ? 'No depth recorded for this well yet.' : 'Loading depth history…'}</NA>}
+                {progress.last && progress.plan.length < 2 && <p className="ds-note">No plan line: add milestone days in Configure › Well programme.</p>}
             </Panel>
-            <Panel title="Rig Activity Distribution" sub={`(${data.summary.label.toLowerCase()})`} tag={act.reconciles ? null : ['does not reconcile', 'est']}>
-                <div className="ov-donut-row"><div className="ov-donut"><ResponsiveContainer width="100%" height="100%"><PieChart>
-                    <Pie data={actItems} dataKey="s" nameKey="label" innerRadius="64%" outerRadius="94%" startAngle={90} endAngle={-270} isAnimationActive={false} stroke="#061629">
-                        {actItems.map(x => <Cell key={x.key} fill={ACT_C[x.key] || '#64748b'} />)}</Pie>
-                    <Tooltip contentStyle={TIP} formatter={(v, n) => [fmtDur(v), n]} isAnimationActive={false} /></PieChart></ResponsiveContainer>
-                    <div className="ds-donut-c"><small>Total Time</small><b>{fmt(act.span_s / 3600, 1)} hr</b></div></div>
-                    <div className="ov-leg">{actItems.map(x => <div key={x.key} title={fmtDur(x.s)}><i style={{ background: ACT_C[x.key] }} /><span>{x.label}</span><b>{fmt(x.pct, 1)}%</b></div>)}</div></div>
-            </Panel>
+            <Panel title="Where the Time Went" sub={act.span_s ? `(${fmt(act.span_s / 3600, 1)} hr)` : ''} tag={act.reconciles ? null : ['does not reconcile', 'est']}><TimeBars items={actItems} /></Panel>
         </div>
         {/* 4. ribbon */}
         <div className="ov-ribbon">
@@ -159,11 +150,11 @@ export function OvBody({ data: raw, error, onJump }) {
                 ['Avg ROP', fmt(s.avg_rop, 1), 'm/hr', 'meters ÷ covered time (all activities)'],
                 ['On-bottom ROP', fmt(s.on_bottom_rop, 1), 'm/hr', 'footage while drilling ÷ drilling time'],
                 ['Rig Efficiency', isNum(s.rig_eff) ? `${fmt(s.rig_eff, 0)}%` : null, '', '(covered − NPT − ILT) ÷ covered'],
-                ['Connection Efficiency', isNum(s.conn_eff) ? `${fmt(s.conn_eff, 0)}%` : null, '', s.conn_reason || 'Σ min(actual, target) ÷ Σ actual'],
+                ['Conn. Efficiency', isNum(s.conn_eff) ? `${fmt(s.conn_eff, 0)}%` : null, '', s.conn_reason || 'Σ min(actual, target) ÷ Σ actual'],
                 ['Trip Efficiency', isNum(s.trip_eff) ? `${fmt(s.trip_eff, 0)}%` : null, '', s.trip_reason || 'completed trips vs approved trip rate'],
                 ['ILT', isNum(s.ilt_s) ? fmt(s.ilt_s / 60, 0) : null, 'min', s.ilt_reason || 'excess over approved benchmarks'],
                 ['NPT', isNum(s.npt_s) ? fmt(s.npt_s / 60, 0) : null, 'min', 'recorded NPT events (each second counted once)']].map(([l, v, un, t], k) =>
-                <div key={l} title={t} className="ov-click" onClick={() => openRibbon(l, v, un, t)}><span>{l}</span><b className={k >= 3 && k <= 5 && v ? 'tx-ok' : v == null ? 'tx-muted' : ''}>{v ?? 'n/a'}{v != null && un && <small> {un}</small>}</b>
+                <div key={l} title={t} className="ov-click" onClick={() => openRibbon(l, v, un, t)}><span>{l}</span><b className={v == null ? 'tx-muted' : ''}>{v ?? 'n/a'}{v != null && un && <small> {un}</small>}</b>
                     {v == null && <em>{t}</em>}</div>)}
         </div>
         <p className="ds-foot">Strip = latest sample in the period (hover for time / staleness). Indicator rows use documented formulas (hover); the gauge counts rule-judged indicators within their limits — not a performance score.

@@ -4,12 +4,15 @@
 // and show the reason.
 import React, { useId, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart, ReferenceDot, ReferenceLine,
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Customized, Legend, Line, LineChart, Pie, PieChart, ReferenceLine,
     ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis, LabelList } from 'recharts';
 import { Activity, AlertTriangle, Anchor, ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown, BarChart3, CheckCircle2, Clock, Cog, Droplets,
     Flag, Gauge, Layers, Link, Link2, MinusCircle, Ruler, Timer, TrendingUp, Trophy, Waves, Weight, XCircle } from 'lucide-react';
 import { useSeriesRows } from './rigApi';
-import { fmt, fmtDate, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { currentTz, fmt, fmtDate, fmtMs, fmtTime, isNum, tickTime, mul } from './format';
+import { timeTicks } from './chartMath';
+import { EndTags } from './logCharts';
+import { useBox } from './useBox';
 import './drillstring.css';
 import { ConnectionLogModal, DetailsButton, TripSheetModal } from './sheetsDetails';
 
@@ -38,17 +41,7 @@ const mmss = s => (isNum(s) ? `${String(Math.floor(Math.round(s) / 60)).padStart
 const hhmmss = s => (isNum(s) ? `${String(Math.floor(s / 3600)).padStart(2, '0')}:${mmss(s % 3600)}` : '--:--:--');
 const sgn = v => (isNum(v) && v > 0 ? '+' : '');
 
-/** The pixel size of an element, for drawings whose text must not stretch with the panel. */
-export function useBox(w, h) {
-    const ref = useRef(null);
-    const [box, setBox] = useState([w, h]);
-    useEffect(() => {
-        const watch = new ResizeObserver(([entry]) => { const { width, height } = entry.contentRect; if (width > 40 && height > 40) setBox([Math.round(width), Math.round(height)]); });
-        if (ref.current) watch.observe(ref.current);
-        return () => watch.disconnect();
-    }, []);
-    return [ref, ...box];
-}
+export { useBox };
 // low to high in one hue: a map of a quantity does not use red and green, which here mean alarm and normal
 export const heat = f => `hsl(203, 88%, ${Math.round(17 + 55 * Math.max(0, Math.min(1, f)))}%)`;
 export function useUnit() {
@@ -87,15 +80,6 @@ function Kpi({ icon: Icon, color = C.cyan, label, value, unit, status, tone = 'o
     </div>;
 }
 
-function EndTag({ viewBox, value, color, fs, dy = 0 }) {
-    if (!viewBox || value == null) return null;
-    const text = String(value);
-    const w = Math.max(30, text.length * fs * 0.62 + 10);
-    const y = viewBox.y + dy;
-    return <g><rect x={viewBox.x + 6} y={y - fs} width={w} height={fs * 2} rx={3} fill="#061325" stroke={color} strokeWidth={1.2} />
-        <text x={viewBox.x + 6 + w / 2} y={y + fs * 0.36} textAnchor="middle" fill={color} fontSize={fs + 1} fontWeight={700}>{text}</text></g>;
-}
-
 function lastOf(arr, key) {
     for (let i = arr.length - 1; i >= 0; i -= 1) if (isNum(arr[i][key])) return arr[i];
     return null;
@@ -114,32 +98,24 @@ export function TimeChart(props) {
 function TimePanel({ rows, span, domain, lines, u, yLeft, refs = [], digits = 1, legend = true, reversed = false, pad = 0.12, hideTime = false, syncId }) {
     const fs = Math.max(10, Math.round(10 * u));
     const tags = lines.filter(l => l.tag !== false).map(l => ({ l, p: lastOf(rows, l.key) })).filter(x => x.p);
-    // separate end tags on the same axis that would overlap (values closer than ~9% of the axis range)
-    const range = {};
-    lines.forEach(l => { const ax = l.axis || 'l'; rows.forEach(r => { const v = r[l.key]; if (isNum(v)) { const g = range[ax] || (range[ax] = [v, v]); g[0] = Math.min(g[0], v); g[1] = Math.max(g[1], v); } }); });
-    const placed = [];
-    tags.forEach(t => {
-        const ax = t.l.axis || 'l';
-        const [lo, hi] = range[ax] || [0, 1];
-        const near = placed.find(o => o.ax === ax && Math.abs(o.v - t.p[t.l.key]) < 0.25 * (hi - lo || 1));
-        t.dy = near ? (t.p[t.l.key] >= near.v !== reversed ? -2.1 * fs : 2.1 * fs) + near.dy : 0;
-        placed.push({ ax, v: t.p[t.l.key], dy: t.dy });
-    });
+    const wide = rows.some(r => lines.some(l => Math.abs(r[l.key]) >= 1000));   // four digits must not run into the axis title
     // leave room inside the plot for the end-value tags (like the reference) instead of overlapping the right axis
-    const dom = tags.length ? [domain[0], domain[1] + (domain[1] - domain[0]) * pad] : domain;
+    const dom = tags.length ? [domain[0], domain[1] + (domain[1] - domain[0]) * (wide ? pad + 0.05 : pad)] : domain;
     return <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={rows} syncId={syncId} syncMethod="value" margin={{ top: legend ? 4 : 10, right: 8, bottom: hideTime ? 2 : 0, left: 0 }}>
             <CartesianGrid stroke={GRID} />
-            <XAxis dataKey="t" type="number" scale="time" domain={dom} allowDataOverflow hide={hideTime} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
-            <YAxis yAxisId="l" reversed={reversed} domain={yLeft?.domain || ['auto', 'auto']} allowDataOverflow={!!yLeft?.domain} width={44 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID}
+            <XAxis dataKey="t" type="number" scale="time" domain={dom} allowDataOverflow hide={hideTime} ticks={timeTicks(domain[0], domain[1], currentTz())} tickFormatter={v => tickTime(v, span)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} minTickGap={40 * u} />
+            <YAxis yAxisId="l" reversed={reversed} domain={yLeft?.domain || ['auto', 'auto']} allowDataOverflow={!!yLeft?.domain} width={(wide ? 54 : 44) * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID}
                 label={yLeft?.label && !syncId ? { value: yLeft.label, angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 6, style: { textAnchor: 'middle' } } : undefined} />
             <Tooltip contentStyle={TIP} labelFormatter={fmtMs} formatter={(v, n) => [isNum(v) ? fmt(v, digits) : v, n]} isAnimationActive={false} />
-            {legend && <Legend verticalAlign="top" height={20 * u} iconType="square" iconSize={10} wrapperStyle={{ fontSize: fs }} />}
-            {refs.map(r => <ReferenceLine key={r.label + r.y} yAxisId={r.axis || 'l'} y={r.y} stroke={r.color} strokeDasharray="4 3" label={{ value: r.label, fill: r.color, fontSize: fs, position: 'insideTopRight' }} />)}
-            {lines.map(l => <Line key={l.key} yAxisId={l.axis || 'l'} dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={1.6} isAnimationActive={false}
+            {legend && <Legend verticalAlign="top" iconSize={10} wrapperStyle={{ fontSize: fs }} />}
+            {refs.map(r => <ReferenceLine key={r.label + r.y} yAxisId={r.axis || 'l'} y={r.y} stroke={r.color} strokeDasharray="4 3"
+                label={legend ? undefined : { value: r.label, fill: r.color, fontSize: fs, position: 'insideTopRight' }} />)}
+            {lines.map(l => <Line key={l.key} yAxisId={l.axis || 'l'} dataKey={l.key} name={l.name} legendType={l.dash ? 'plainline' : 'square'} stroke={l.color} strokeWidth={1.6} isAnimationActive={false}
                 connectNulls={!!l.connect} dot={l.dots ? { r: 2.5, fill: l.color } : false} strokeDasharray={l.dash} />)}
-            {tags.map(({ l, p, dy }) => <ReferenceDot key={`tag-${l.key}`} yAxisId={l.axis || 'l'} x={p.t} y={p[l.key]} r={3} fill={l.color} stroke="none"
-                label={<EndTag value={fmt(p[l.key], l.digits ?? digits)} color={l.color} fs={fs} dy={dy} />} />)}
+            {/* limits are named in the legend: a label on the line ran into the axis or the latest value */}
+            {legend && refs.filter(r => r.label).map(r => <Line key={`ref-${r.label}`} yAxisId={r.axis || 'l'} dataKey="__limit" legendType="plainline" name={/\d/.test(r.label) ? r.label : `${r.label} ${fmt(r.y, Math.abs(r.y) < 1 ? 2 : 1)}`} stroke={r.color} strokeDasharray="4 3" isAnimationActive={false} />)}
+            {tags.length > 0 && <Customized component={<EndTags fs={fs} tags={tags.map(({ l, p }) => ({ key: l.key, axis: l.axis || 'l', t: p.t, v: p[l.key], color: l.color, digits: l.digits ?? digits }))} />} />}
         </ComposedChart>
     </ResponsiveContainer>;
 }
@@ -219,7 +195,7 @@ function Connection({ data, ds, rows, latest, tqf, u, domain, span, cfg }) {
             <Kpi icon={ArrowUpDown} label="String Speed" value={fmt(Math.abs(ds.latest.string_speed_mps ?? NaN), 2)} unit="m/s" status={ss} tone={ssTone} />
             <Kpi icon={Link} label="Connections" value={st.count} status={isNum(st.within) ? `${st.within} within target` : 'No target set'} tone={isNum(st.within) ? 'ok' : 'muted'} />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '0.98fr 1.02fr', height: U(104) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.98fr 1.02fr', height: U(136) }}>
             <Panel title="Connection Analysis">
                 <div className="ds-mini4">
                     {[[Clock, 'Last Connection', st.last_s], [BarChart3, 'Average', st.mean_s], [Timer, 'Target', st.target_s], [Trophy, 'Best', st.min_s]].map(([I, l, v]) =>
@@ -229,7 +205,7 @@ function Connection({ data, ds, rows, latest, tqf, u, domain, span, cfg }) {
             <Panel title="Connection Breakdown (Latest)" tag={c.phase_source ? [`measured · ${c.phase_source}`, 'meas'] : null}>
                 {c.latest_breakdown ? <div className="ds-phasebar">
                     <div className="ds-phase-strip">{c.latest_breakdown.map((p, i) => <i key={p.key} style={{ flex: Math.max(p.s, 1), background: COLORS[i % 5] }} title={`${p.label}: ${mmss(p.s)}`} />)}</div>
-                    <div className="ds-phase-labels">{c.latest_breakdown.map(p => <div key={p.key} style={{ flex: Math.max(p.s, 1) }}><span>{p.label}</span><b>{mmss(p.s)}</b></div>)}</div>
+                    <div className="ds-phase-labels">{c.latest_breakdown.map((p, i) => <div key={p.key}><span><i style={{ background: COLORS[i % 5] }} />{p.label}</span><b>{mmss(p.s)}</b></div>)}</div>
                     <p className="ds-note">Make-up / spin / break-out need tong or iron-roughneck signals; not measured.</p>
                 </div> : <NA>Connection phases need slips status codes or a hook-load slips threshold (Configure › Ratings &amp; sensors).</NA>}
             </Panel>
@@ -400,7 +376,7 @@ function TorqueDrag({ ds, rows, latest, tqf, u, domain, span, data }) {
             <Kpi icon={Activity} color={C.purple} label="Torque per 1000 m" value={fmt(td.torque_per_1000m, 2)} unit="kNm" status={isNum(td.rob_torque_knm) ? 'Off-bottom, measured' : 'No off-bottom rotation'} tone={isNum(td.rob_torque_knm) ? 'ok' : 'muted'} />
             <Kpi icon={Gauge} color={C.yellow} label="Torque Limit" value={fmt(lim, 1)} unit="kNm" status={isNum(lim) ? (isNum(surf) && surf > lim ? 'Exceeded' : 'Within Limit') : 'Not configured'} tone={isNum(lim) ? (isNum(surf) && surf > lim ? 'bad' : 'ok') : 'muted'} />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1.68fr 1.45fr 1fr', height: U(173) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1.68fr 1.45fr 1fr', height: U(184) }}>
             <Panel title="Torque Trend">
                 {tqf ? <TimeChart rows={tqRows} domain={domain} span={span} u={u} yLeft={{ label: 'Torque (kNm)', domain: [0, 'auto'] }}
                     refs={isNum(lim) ? [{ y: lim, label: 'Limit', color: C.red }] : []}
@@ -461,9 +437,9 @@ function TorqueDrag({ ds, rows, latest, tqf, u, domain, span, data }) {
                 </ComposedChart></ResponsiveContainer> : <NA>{tqf ? 'Fewer than 10 rotary drilling samples in the period.' : 'Torque unit not configured.'}</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '1fr 0.8fr 1.15fr 1.05fr', height: U(119) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '1fr 0.8fr 1.15fr 1.05fr', height: U(170) }}>
             <Panel title="Sectional Drag" tag={byc.length ? ['est.'] : null}>
-                {byc.some(b => isNum(b.drag_pct)) ? <ResponsiveContainer width="100%" height="100%"><BarChart data={byc} margin={{ top: 14, right: 6, bottom: 0, left: 0 }}>
+                {byc.some(b => isNum(b.drag_pct)) ? <ResponsiveContainer width="100%" height="100%"><BarChart data={byc} margin={{ top: 24, right: 6, bottom: 0, left: 0 }}>
                     <CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="name" tick={{ fill: AXIS, fontSize: fs - 1 }} stroke={GRID} interval={0} />
                     <YAxis width={28 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} />
                     <Tooltip contentStyle={TIP} formatter={v => `${fmt(v, 2)} t`} isAnimationActive={false} />
@@ -534,7 +510,6 @@ function BhaSchematic({ comps, u }) {
     const wOf = c => 8 + 16 * ((c.blade_od_in || c.od_in || 5) / maxOd);
     return <div className="ds-schem" ref={ref}>
         <svg width="100%" height="100%" viewBox={`0 0 ${vw} ${h}`} preserveAspectRatio="xMinYMin meet">
-            <text x={6} y={top + H / 2} fill={AXIS} fontSize={fs} transform={`rotate(-90 6 ${top + H / 2})`} textAnchor="middle">Depth (m)</text>
             {ticks.map(d => <g key={d}><line x1={34} x2={38} y1={yAt(d)} y2={yAt(d)} stroke={AXIS} /><text x={32} y={yAt(d) + 3} textAnchor="end" fill={AXIS} fontSize={fs}>{fmt(d, 0)}</text></g>)}
             <line x1={38} x2={38} y1={top} y2={top + H} stroke={GRID} />
             {list.map((c, i) => {
@@ -544,13 +519,14 @@ function BhaSchematic({ comps, u }) {
                 const hh = Math.max(2, px[i]);
                 const label = `${c.name}${isNum(c.od_in) && !/["”]/.test(c.name) ? ` (${c.od_in}")` : ''}`;
                 const ly = yy + hh / 2;
+                const range = `${fmt(c.top_md, 0)} – ${fmt(c.bottom_md, 0)}`;
+                const fits = (label.length + range.length + 3) * fs * 0.54 < vw - cx - 33;  // the range is also in the table beside it
                 return <g key={`${c.name}-${i}`}>
                     {c.kind === 'bit' ? <path d={`M${cx - w / 2} ${yy} H${cx + w / 2} L${cx + w / 3} ${yy + hh} H${cx - w / 3} Z`} fill={col} stroke="#0b1b2e" />
                         : <rect x={cx - w / 2} y={yy} width={w} height={hh} fill="url(#steel)" stroke={col} strokeWidth={1.2} />}
                     {c.blade_od_in && <rect x={cx - wOf(c) / 2 - 3} y={yy + hh * 0.25} width={wOf(c) + 6} height={hh * 0.5} fill={col} opacity={0.75} />}
                     <line x1={cx + w / 2 + 2} x2={cx + 30} y1={ly} y2={ly} stroke={col} strokeWidth={0.8} />
-                    <text x={cx + 33} y={ly - 1} fill="#e6edf5" fontSize={fs}>{label}</text>
-                    <text x={cx + 33} y={ly + fs} fill={AXIS} fontSize={fs - 1}>{fmt(c.top_md, 0)} – {fmt(c.bottom_md, 0)} m</text>
+                    <text x={cx + 33} y={ly + fs * 0.35} fill="#e6edf5" fontSize={fs}>{label}{fits && <tspan fill={AXIS}>{`   ${range}`}</tspan>}</text>
                 </g>;
             })}
             <defs><linearGradient id="steel" x1="0" x2="1"><stop offset="0" stopColor="#5b6b7e" /><stop offset="0.5" stopColor="#c8d3df" /><stop offset="1" stopColor="#4a596b" /></linearGradient></defs>
@@ -580,7 +556,7 @@ function BhaPage({ ds, rows, latest, tqf, u, domain, span, data }) {
     const rec = b.record || {};
     const COND_ICON = { ok: CheckCircle2, bad: AlertTriangle, info: CheckCircle2, muted: MinusCircle };
     return <div className="ds-grid">
-        <div className="ds-kpis" style={{ ...KPIROW(7), height: U(75) }}>
+        <div className="ds-kpis" style={{ ...KPIROW(7), height: U(82) }}>
             <Kpi icon={TrendingUp} color={C.green} label="Bit Depth" value={fmt(latest.bit_depth, 0)} unit="m" status={OP_NAME[op] || op} tone="ok" />
             <Kpi icon={Ruler} label="Hole Depth" value={fmt(latest.depth, 0)} unit="m" status={isNum(ds.latest.off_bottom_m) ? (onBottom ? 'Bit on bottom' : `Bit ${fmt(ds.latest.off_bottom_m, 0)} m off btm`) : null} tone="info" />
             <Kpi icon={Weight} color={C.orange} label="Weight on Bit (WOB)" value={fmt(latest.wob, 1)} unit="t" status={onBottom ? 'On Bottom' : 'Off Bottom'} tone={onBottom ? 'ok' : 'muted'} />
@@ -589,8 +565,8 @@ function BhaPage({ ds, rows, latest, tqf, u, domain, span, data }) {
             <Kpi icon={Waves} label="Mud Flow Rate" value={fmt(isNum(latest.flow_in) ? latest.flow_in * GPM_LPM : null, 0)} unit="L/min" status={isNum(latest.flow_in) ? `${fmt(latest.flow_in, 0)} gpm` : null} tone="muted" />
             <Kpi icon={Droplets} label="Mud Weight (MW)" value={fmt(mw, 2)} unit="sg" status={isNum(mw) ? `${fmt(mw * 8.33, 1)} ppg` : 'No mud check'} tone={isNum(mw) ? 'muted' : 'warn'} />
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '0.9fr 1.3fr 0.74fr 0.78fr', height: U(260) }}>
-            <Panel title="BHA Schematic" sub="(Current)" className="ds-schem-panel"><BhaSchematic comps={comps} u={u} /></Panel>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.9fr 1.26fr 0.8fr 0.78fr', height: U(272) }}>
+            <Panel title="BHA Schematic" sub="(current, depths in m)" className="ds-schem-panel"><BhaSchematic comps={comps} u={u} /></Panel>
             <Panel title="BHA / Drillstring Details">
                 <Table head={['Component', 'OD (in)', 'ID (in)', 'Length (m)', 'Top (m)', 'Bottom (m)']} cls="ds-table-num ds-table-tight"
                     rows={[...comps].reverse().map(c => [c.name, trim(c.blade_od_in || c.od_in), trim(c.id_in), fmt(c.length_m, c.length_m >= 100 ? 0 : 1), fmt(c.top_md, 0), fmt(c.bottom_md, 0)])}
@@ -625,7 +601,7 @@ function BhaPage({ ds, rows, latest, tqf, u, domain, span, data }) {
                 </div> : <NA>No string components.</NA>}
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '0.95fr 1.05fr 1.05fr 1.3fr', height: U(127) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.95fr 1.05fr 1.05fr 1.3fr', height: U(160) }}>
             <Panel title="WOB Trend"><TimeChart rows={rows} domain={domain} span={span} u={u} pad={0.22} lines={[{ key: 'wob', name: 'WOB (t)', color: C.green }]} /></Panel>
             <Panel title="Torque Trend" sub="(surface)">{tqf ? <TimeChart rows={rows} domain={domain} span={span} u={u} pad={0.22} lines={[{ key: 'torque_k', name: 'Torque (kNm)', color: C.yellow }]} /> : <NA>Torque unit not configured.</NA>}</Panel>
             <Panel title="RPM Trend"><TimeChart rows={rows} domain={domain} span={span} u={u} pad={0.22} digits={0} lines={[{ key: 'rpm', name: 'Rotary RPM (rpm)', color: C.cyan }]} /></Panel>
@@ -633,7 +609,7 @@ function BhaPage({ ds, rows, latest, tqf, u, domain, span, data }) {
                 <Table head={['Time', 'Depth (m)', 'Event', 'Remarks']} rows={(b.events || []).slice(0, 12).map(e => [fmtTime(e.t), fmt(e.md, 0), e.event, e.remarks || '--'])} />
             </Panel>
         </div>
-        <div className="ds-row" style={{ gridTemplateColumns: '0.86fr 1fr', height: U(82) }}>
+        <div className="ds-row" style={{ gridTemplateColumns: '0.86fr 1fr', height: U(104) }}>
             <Panel title="BHA Condition & Alerts">
                 <div className="ds-cond">{b.condition.map(c => { const I = COND_ICON[c.tone] || MinusCircle; return <div key={c.name} className={`is-${c.tone}`} title={c.basis}>
                     <I size={24} strokeWidth={1.6} /><span>{c.name}<b>{c.value}</b></span></div>; })}</div>
@@ -685,7 +661,7 @@ function SpeedPage({ ds, u, domain, span }) {
             </Panel>
             <Panel title="String Speed Distribution" sub="(Period)">
                 {s.hist?.some(h => h.count) ? <ResponsiveContainer width="100%" height="100%"><BarChart data={s.hist} margin={{ top: 4, right: 10, bottom: 10, left: 0 }} barCategoryGap={1}>
-                    <CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="x" tickFormatter={v => fmt(v, 1)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'String Speed (m/s)', position: 'insideBottom', offset: -6, fill: AXIS, fontSize: fs }} />
+                    <CartesianGrid stroke={GRID} vertical={false} /><XAxis dataKey="x" tickFormatter={v => fmt(v, 2)} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'String Speed (m/s)', position: 'insideBottom', offset: -6, fill: AXIS, fontSize: fs }} />
                     <YAxis width={38 * u} tick={{ fill: AXIS, fontSize: fs }} stroke={GRID} label={{ value: 'Count', angle: -90, position: 'insideLeft', fill: AXIS, fontSize: fs, dx: 8 }} />
                     <Tooltip contentStyle={TIP} labelFormatter={v => `${fmt(v, 2)} m/s`} isAnimationActive={false} />
                     <Legend verticalAlign="top" height={18} iconSize={10} wrapperStyle={{ fontSize: fs }} />
