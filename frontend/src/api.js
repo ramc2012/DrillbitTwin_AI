@@ -399,6 +399,11 @@ export const saveMudPumpConfiguration = async (pumpId, configuration) => {
 // Overview single-line view all want the same server-computed figures, and the server recomputes
 // them every 5 s, so asking more often than that only adds load.
 let plantInflight = null;
+/** Diesel used since 06:00 rig time, from the generators' own litre counters. null when the server cannot be reached. */
+export const getDieselToday = async () => {
+    try { return (await api.get('/power-plant/diesel/today', { timeout: 15000 })).data || null; } catch { return null; }
+};
+
 let plantLast = { data: null, at: 0 };
 const PLANT_SHARE_MS = 4000;
 export const getPowerPlantStatus = async () => {

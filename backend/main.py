@@ -38,6 +38,7 @@ from services.messages import router as messages_router, ingest_router as messag
 from services.preferences import router as preferences_router
 from services.mud_pump import router as mud_pump_router
 from services.power_plant import router as power_plant_router, power_plant_latest
+from services.diesel_day import router as diesel_day_router
 from services.gas_skid import router as gas_skid_router
 from services.cameras import router as cameras_router
 from services.sync_agent import sync_agent
@@ -121,6 +122,7 @@ app.include_router(messages_ingest_router)
 app.include_router(preferences_router)
 app.include_router(mud_pump_router)
 app.include_router(power_plant_router)
+app.include_router(diesel_day_router)
 app.include_router(gas_skid_router)
 app.include_router(cameras_router)  # rig cameras: view only
 from services.specialized import router as specialized_router

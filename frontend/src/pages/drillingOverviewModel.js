@@ -141,3 +141,35 @@ export function tankLevel(volume, capacity) {
     const pct = (v / c) * 100;
     return { pct, fill: Math.min(1, pct / 100), over: pct > 100 };
 }
+
+/**
+ * Hoisting direction from recent live block heights [{ t (s), h (m) }], oldest first.
+ * 'up' | 'down' | 'hold', or null while there is not enough live data to say.
+ */
+export const HOIST_WINDOW_S = 4;
+export function hoistState(samples, { minSpeed = 0.02 } = {}) {
+    if (!samples || samples.length < 2) return null;
+    const last = samples[samples.length - 1];
+    const recent = samples.filter(p => last.t - p.t <= HOIST_WINDOW_S);
+    const first = recent[0]; const dt = last.t - first.t;
+    if (dt < 0.8) return null;
+    const speed = (last.h - first.h) / dt;
+    return Math.abs(speed) < minSpeed ? 'hold' : speed > 0 ? 'up' : 'down';
+}
+
+/** What the drawing may show as moving. Every flag needs a live reading; missing data never starts a motion. */
+export function sceneMotion({ rpm, spm1, spm2, flowIn, flowOut, bitState }) {
+    const on = v => num(v) != null && v > 0;
+    const circulating = on(flowIn);
+    return {
+        rotating: on(rpm), pump1: on(spm1), pump2: on(spm2), flowIn: circulating, flowOut: on(flowOut),
+        // cuttings need the bit on bottom, turning, and mud going round
+        cuttings: bitState === 'on-bottom' && on(rpm) && circulating,
+    };
+}
+
+/** Slider-crank of the pump drawing: crank pin and crosshead position for a crank angle (radians). */
+export function crankPose(angle, { cx, cy, r, rod }) {
+    const px = cx + r * Math.cos(angle), py = cy + r * Math.sin(angle);
+    return { px, py, crosshead: px - Math.sqrt(rod * rod - (py - cy) ** 2) };
+}

@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBopOpcUa } from '../hooks/useBopOpcUa';
-import api, { getActiveWell, getModbusDevices, getPreference, setPreference } from '../api';
+import { getActiveWell, getDieselToday, getModbusDevices, getPreference, setPreference } from '../api';
 import { useRealtimeData } from '../hooks/useRealtimeData';
 import { slipsState } from '../telemetry';
 import { FIELD } from './cameraTrend';
 import { TrendPanel, statValue, useMeta, usePrefs } from './Cameras';
-import { fieldQuality, liveValue, gasState, ramState, operationState, num, fmt, bitPlacement, bitTopY, wobDisplay } from './drillingOverviewModel';
+import { fieldQuality, liveValue, gasState, ramState, num, fmt, bitPlacement, bitTopY, wobDisplay } from './drillingOverviewModel';
 import DrillingOverviewScene from './DrillingOverviewScene';
 import DrillingAlerts, { useOperationalAlerts } from './DrillingAlerts';
 import { plantFrom } from './powerPlant';
+import { SIM_CAPS, SIM_MAX_MINUTES, SIM_SCENARIOS, SIM_UNITS, simulate } from './rigSimulation';
 import './Cameras.css';
 import './DrillingOverview.css';
 
@@ -40,6 +41,28 @@ function useField(data, meta, regs) {
         const note = q !== 'LIVE' ? `Live value ${QLABEL[q] || q.toLowerCase()}` : sv.note || '';
         return { v: q === 'LIVE' ? sv.v : null, unit: sv.unit || '', dp: sv.dp, note, raw, q };
     }, [data, meta, regs]);
+}
+
+/** Simulated readings in the same form as useField; units come with the simulation. */
+const simField = data => key => {
+    const raw = num(data[key]); const [unit, dp] = SIM_UNITS[key] || ['', 1];
+    return { v: raw, unit, dp, note: 'Simulated value', raw, q: 'LIVE' };
+};
+
+/** Simulation of the drawing: off when the page opens, never stored, ends by itself after SIM_MAX_MINUTES. */
+function useSimulation() {
+    const [run, setRun] = useState(null);                 // { id, t0 }
+    const [t, setT] = useState(0);
+    useEffect(() => {
+        if (!run) return undefined;
+        const tick = () => { const s = (Date.now() - run.t0) / 1000; if (s > SIM_MAX_MINUTES * 60) setRun(null); else setT(s); };
+        tick(); const h = setInterval(tick, 500);
+        return () => clearInterval(h);
+    }, [run]);
+    const start = useCallback(id => { setT(0); setRun({ id, t0: Date.now() }); }, []);
+    const stop = useCallback(() => setRun(null), []);
+    const data = useMemo(() => (run ? simulate(run.id, t) : null), [run, t]);
+    return { id: run?.id || null, data, start, stop };
 }
 
 const BOP_RAMS = [
@@ -78,14 +101,18 @@ const GAS = { lelBN: 'LELGasBN', h2sBN: 'H2SGasBN', lelSS: 'LELGasSS', h2sSS: 'H
 function alarmCfg(key) { try { return JSON.parse(localStorage.getItem(`alarm_config_${key}`) || 'null'); } catch { return null; } }
 
 export default function DrillingOverview() {
-    const { data: live } = useRealtimeData();
-    const data = live || {};
+    // Connection lost or data stale: nothing is live. (Generator readings carry no time of their own, so without this
+    // check they would stay on screen, and keep moving, after the feed stops.)
+    const { data: feed, isConnected } = useRealtimeData();
+    const live = isConnected ? feed : null;
+    const sim = useSimulation();
+    const shown = sim.data || live;                       // what the drawing shows; alerts, trend and top banner stay live
+    const data = shown || {};
     const meta = useMeta();
     const [prefs, setPrefs] = usePrefs('drilling_overview');
     const [rigName, setRigName] = useState('');
     const [caps, setCaps] = useState({});
     const [capOpen, setCapOpen] = useState(false);
-    const [current, setCurrent] = useState(null);
     const [hidden, setHidden] = useState(document.hidden);
     const [regs, setRegs] = useState(null);
     useEffect(() => {
@@ -100,7 +127,17 @@ export default function DrillingOverview() {
         }).catch(() => { if (!gone) setRegs({}); });
         return () => { gone = true; };
     }, []);
-    const f = useField(data, meta, regs);
+    const liveField = useField(data, meta, regs);
+    // Diesel since 06:00: a day total from the server (updated once a minute), so it stays when the live feed drops
+    const [diesel, setDiesel] = useState(null);
+    useEffect(() => {
+        if (hidden) return undefined;
+        let gone = false;
+        const load = () => getDieselToday().then(d => { if (!gone) setDiesel(d); });
+        load(); const t = setInterval(load, 60000);
+        return () => { gone = true; clearInterval(t); };
+    }, [hidden]);
+    const f = useMemo(() => (sim.data ? simField(sim.data) : liveField), [sim.data, liveField]);
 
     useEffect(() => { let gone = false; getPreference(CAP_KEY).then(v => { if (!gone && v && typeof v === 'object') setCaps(v); }); return () => { gone = true; }; }, []);
     useEffect(() => {
@@ -114,18 +151,6 @@ export default function DrillingOverview() {
         return () => { gone = true; };
     }, []);
     useEffect(() => { const h = () => setHidden(document.hidden); document.addEventListener('visibilitychange', h); return () => document.removeEventListener('visibilitychange', h); }, []);
-    // Current operation from the existing Rig Analytics classifier (server-cached); only while this page is visible.
-    useEffect(() => {
-        if (hidden) return undefined;
-        let gone = false;
-        const load = () => api.get('/analytics/current', { params: { range: '-15m' }, timeout: 30000 })
-            .catch(e => (e?.response?.status === 404 ? api.get('/analytics/drilling', { params: { range: '-15m' }, timeout: 30000 }) : Promise.reject(e)))
-            .then(r => { if (!gone) setCurrent(r.data?.current || null); }).catch(() => { if (!gone) setCurrent(null); });
-        load();
-        const t = setInterval(load, 30000);
-        return () => { gone = true; clearInterval(t); };
-    }, [hidden]);
-
     const s = useMemo(() => {
         const r = ({
         hookLoad: f('HookLoad'), rpm: f('RPM', 'RPM', 'RPM'), torque: f('Torque'), wob: f('WOB', 'WOB', 'WOB'), height: f('BlockPosition'), crown: f('Crownomatic'),
@@ -145,17 +170,16 @@ export default function DrillingOverview() {
         const tag = r.tags.find(t => data[t] != null);
         return { name: r.name, state: ramState({ status: tag ? data[tag] : null }), note: tag ? `Feedback tag ${tag}` : 'No ram position feedback mapped - Unknown' };
     }), [data]);
-    const plant = useMemo(() => plantFrom(live, !live || !!live._stale), [live]);
-    const operation = operationState(current);
+    const plant = useMemo(() => plantFrom(shown, !shown || !!shown._stale), [shown]);
     const alertFeed = useOperationalAlerts(hidden);   // central backend alerts (same on every PC), polled while visible
     const noLive = !live || !Object.keys(live).length || !!live._stale;
     const opc = useBopOpcUa(!hidden);
-    // the scene is stretched (at most 25 % wider / 15 % narrower than the artwork) to fill the space left of the trend;
+    // the scene is stretched (at most 25 % wider / 15 % narrower than its 1120 x 864 drawing) to fill the space left of the trend;
     // text is counter-scaled so lettering keeps its normal shape
     const stageRef = useRef(null);
     useEffect(() => {
         const el = stageRef.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
-        // wider than the artwork: lettering is narrowed back to its normal shape; narrower (square monitors): text is
+        // wider than the drawing: lettering is narrowed back to its normal shape; narrower (square monitors): text is
         // narrowed together with its boxes so it always fits inside them
         const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.height > 0) el.style.setProperty('--ik', String(Math.min(1, (1120 / 864) / (r.width / r.height)))); });
         ro.observe(el); return () => ro.disconnect();
@@ -172,13 +196,23 @@ export default function DrillingOverview() {
         return () => { clearTimeout(t); window.removeEventListener('resize', fit); };
     }, []);
 
-    return <div ref={rootRef} className={`dov${hidden ? ' is-hidden' : ''}`}>
+    return <div ref={rootRef} className={`dov${hidden ? ' is-hidden' : ''}${sim.id ? ' is-demo' : ''}`}>
         <div className="dov-left">
             <div className="dov-stage" ref={stageRef}>
-                <DrillingOverviewScene s={s} rams={rams} gas={gas} plant={plant} rigName={rigName} operation={operation} caps={caps} onEditCaps={() => setCapOpen(true)} />
+                <DrillingOverviewScene s={s} rams={rams} gas={gas} plant={plant} diesel={sim.data ? sim.data.diesel : diesel} rigName={rigName} slips={slipsState(data.SLIPS_STAT ?? null)} caps={sim.id ? SIM_CAPS : caps} demo={!!sim.id} onEditCaps={sim.id ? undefined : () => setCapOpen(true)} />
                 <DrillingAlerts feed={alertFeed} onReload={alertFeed.reload} bitTop={bitTopY(bitPlacement(s.bitDepth.raw, s.holeDepth.raw))} />
                 {capOpen && <CapacityDialog caps={caps} unit={s.tank1.unit} onClose={() => setCapOpen(false)} onSaved={v => { setCaps(v); setCapOpen(false); }} />}
-                {noLive && <div className="dov-stalebar">No live PLC data - values show "—", animation stopped. History remains available.</div>}
+                {sim.id && <div className="dov-simbar" role="status" title={`The drawing shows simulated readings. Alerts, trend and top banner stay live. Stops by itself after ${SIM_MAX_MINUTES} minutes.`}>
+                    <b>SIMULATED DATA</b><span>{sim.data.step}</span>
+                    <button type="button" onClick={sim.stop}>■ Stop</button>
+                    <small>Not rig readings. Live feed: {noLive ? 'no data' : 'connected'}</small>
+                </div>}
+                <div className="dov-simctl">
+                    {sim.id
+                        ? SIM_SCENARIOS.map(x => <button key={x.id} type="button" aria-pressed={sim.id === x.id} onClick={() => sim.start(x.id)}>{x.label}</button>)
+                        : <button type="button" onClick={() => sim.start('drill')} title="Shows the drawing moving with simulated readings, on this screen only. Nothing is sent to the rig or stored.">▶ Simulation</button>}
+                </div>
+                {noLive && !sim.id && <div className="dov-stalebar">No live PLC data - values show "—", animation stopped. History remains available.</div>}
             </div>
         </div>
         <div className="dov-right">

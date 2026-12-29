@@ -18,7 +18,7 @@
 .dov-bop-link:hover,.dov-bop-link:focus-visible { border-color:#63d3f4; }
 .dov-bop-link small { flex-basis:100%; }
 .dov-right .cd-trend { flex: 1; background: #0b1f2b; border: 1px solid #2f4656; border-radius: 9px; }
-.dov-stalebar { position: absolute; left: 1.2%; top: 8.5%; max-width: 31%; background: #2a2413; color: #f3d48a; border: 1px solid #5c4a1c;
+.dov-stalebar { position: absolute; left: .8%; top: .8%; width: 35.4%; box-sizing: border-box; line-height: 1.3; background: #2a2413; color: #f3d48a; border: 1px solid #5c4a1c;
   border-radius: 6px; padding: 2px 10px; font-size: 12.5px; pointer-events: none; z-index: 2; }
 /* power packs */
 .dov-panel { height: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; }
@@ -47,9 +47,6 @@
 .dov-strip .dov-unit { font-size: 13px; }
 .dov-tag { fill: var(--text); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
 .dov-foot { fill: #8796a6; font-size: 12px; font-style: italic; }
-.dov-op { fill: var(--label); font-size: 14px; }
-.dov-op-v { fill: var(--text); font-weight: 600; }
-.dov-op-v.unk { fill: #8796a6; }
 .dov-rigname { fill: var(--amber); font-size: 10.5px; font-weight: 700; letter-spacing: .05em; }
 .dov-warn { fill: #f59e0b; font-size: 12px; font-weight: 600; }
 .dov-brace line { stroke: #66737f; stroke-width: 1.6; }
@@ -102,11 +99,7 @@
 .dov-spin { animation: dov-strobe 1s ease-in-out infinite; opacity: .3; }
 .dov-pump-ind { fill: none; stroke: #7dd3fc; stroke-width: 3; animation: dov-pulse 1s ease-in-out infinite; }
 @keyframes dov-pulse { 0%, 100% { opacity: .15; } 50% { opacity: .9; } }
-.dov-demo-btn { position: absolute; left: 22.5%; bottom: .3%; background: #1c2938; color: #b8c4d0; border: 1px solid #2d3d50; border-radius: 5px; font-size: 12px; padding: 1px 10px; cursor: pointer; z-index: 2; }
-.dov-demo-btn.on { background: #b45309; border-color: #f59e0b; color: #fff; font-weight: 600; }
-.dov-demo-banner { position: absolute; left: 1.2%; top: 5%; max-width: 33%; background: #b45309; color: #fff; border: 1px solid #f59e0b; border-radius: 6px;
-  padding: 5px 10px; font-size: 13px; font-weight: 600; z-index: 2; pointer-events: none; }
-.dov.is-demo .dov-stage { outline: 3px solid #f59e0b; outline-offset: -3px; border-radius: 4px; }
+.dov.is-demo .dov-stage { outline: 3px dashed #c084fc; outline-offset: -3px; border-radius: 4px; }
 .dov-cap-btn { position: absolute; left: 29%; bottom: .3%; background: #1c2938; color: #b8c4d0; border: 1px solid #2d3d50; border-radius: 5px; font-size: 12px; padding: 1px 10px; cursor: pointer; z-index: 2; }
 .dov-capdlg { position: absolute; left: 1%; bottom: 4.5%; width: 340px; background: #152130; border: 1px solid #2d3d50; border-radius: 8px; padding: 10px 14px; z-index: 4;
   color: #e8edf2; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
@@ -134,9 +127,6 @@
 .dov-strip { fill: #d9e2ec; font-size: 18px; font-weight: 500; }
 .dov-strip .dov-pv { font-size: 20px; font-weight: 700; }
 .dov-strip .dov-unit { font-size: 14px; }
-.dov-op { fill: #d9e2ec; font-size: 19px; }
-.dov-op-v { font-weight: 700; }
-.dov-op .dov-foot { font-size: 15px; }
 .dov-pp { fill: #c9d3de; font-size: 17px; font-weight: 500; }
 .dov-pp-v { fill: #f1f5f9; font-size: 19px; font-weight: 700; }
 .dov-ram { fill: #f6e3e1; font-size: 13px; font-weight: 700; }
@@ -162,7 +152,6 @@
 .dov-right .cd-trend-h > b { font-size: 15px; }
 .dov-right .cd-trend-h .cd-seg button { padding: 2px 5px; font-size: 11.5px; }
 .dov-right .cd-trend-h .cd-livebtn { padding: 0 5px; font-size: 11.5px; }
-.dov-scene .dov-optxt { font-weight: 800; letter-spacing: .04em; stroke: none; }
 .dov-scene .dov-state { font-size: 13px; font-weight: 700; letter-spacing: .05em; stroke: none; }
 /* calm monitoring: moving parts slower and softer.
    Mud flow is kept bright and quick - it is how the driller sees circulation. */
@@ -184,3 +173,22 @@
 .dov-plant-sub { fill: #94a3b8; font-size: 12.5px; font-weight: 600; }
 .dov-plant-flow { --dov-dash-cycle: -18px; stroke-dasharray: 8 10; animation: dov-dash 2.2s linear infinite; }
 .dov-plant-load { font-size: 15px; font-weight: 800; }
+/* drawn equipment (RigGraphics.jsx) */
+.rg-ram { transition: transform 1.2s ease-in-out; }
+.rg-shake { animation: rg-shake .22s linear infinite; }
+@keyframes rg-shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(.9px, -1.1px); } 75% { transform: translate(-.9px, 1.1px); } }
+.rg-gen { transform-box: fill-box; transform-origin: center; animation: dov-rot 3s linear infinite; }
+.rg-cuttings { fill: none; stroke: #f5e6d3; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 17; animation: rg-rise 1.6s linear infinite; }
+@keyframes rg-rise { to { stroke-dashoffset: -17px; } }
+.dov-scene .dov-key text { fill: #b8c4d0; font-size: 11px; font-weight: 700; letter-spacing: .04em; stroke: none; }
+/* simulation: violet, because amber, red and green mean limits, alarms and states */
+.dov-simbar { position: absolute; left: .8%; top: .8%; width: 35.4%; box-sizing: border-box; background: #4c1d95; color: #fff; border: 1px solid #c084fc; border-radius: 6px; padding: 3px 10px;
+  font-size: 12.5px; line-height: 1.3; z-index: 2; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 8px; }
+.dov-simbar b { letter-spacing: .06em; }
+.dov-simbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dov-simbar small { grid-column: 1 / -1; font-size: 11px; color: #e9d5ff; }
+.dov-simbar button { background: #e8edf2; color: #1e1b2e; border: 0; border-radius: 5px; font-size: 12px; font-weight: 700; padding: 1px 9px; cursor: pointer; white-space: nowrap; }
+.dov-simctl { position: absolute; left: .8%; bottom: .5%; display: flex; gap: 4px; z-index: 2; }
+.dov-simctl button { background: #1c2938; color: #d9e2ec; border: 1px solid #6d5aa8; border-radius: 6px; font-size: clamp(10px, 1.05cqw, 12px); font-weight: 600; padding: .25em .65em; cursor: pointer; white-space: nowrap; }
+.dov-simctl button:hover, .dov-simctl button:focus-visible { border-color: #c084fc; }
+.dov-simctl button[aria-pressed="true"] { background: #6d28d9; border-color: #c084fc; color: #fff; }

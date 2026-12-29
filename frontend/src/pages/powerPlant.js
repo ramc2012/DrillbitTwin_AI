@@ -61,3 +61,26 @@ export function plantFrom(data, stale) {
 }
 
 export const fmtKw = (v) => (v == null ? '--' : v.toFixed(Math.abs(v) < 10 ? 2 : 0));
+
+/**
+ * Diesel used since 06:00 rig time, as the panel shows it: { value, sub, tip }.
+ * No counter reading -> "--" with the reason, never 0. A total that misses a generator, starts late or has stopped
+ * updating says so under the number.
+ */
+export const DIESEL_OLD_MS = 10 * 60 * 1000;
+export function dieselView(d, now = Date.now()) {
+    if (!d) return { value: '--', sub: 'not available', tip: 'Diesel since 06:00: the server did not answer.' };
+    if (d._simulated) return { value: d.litres.toLocaleString('en-IN'), sub: 'Simulated value', tip: 'Simulated value' };
+    if (!d.available || number(d.litres) == null) return { value: '--', sub: 'no fuel counter data', tip: `Diesel since 06:00: ${d.reason || 'no fuel counter data'}` };
+    const zone = d.timezone || 'Asia/Kolkata';
+    const clock = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+    // the period is written out only when it is not simply "06:00 until now"
+    const period = !d.whole_day || now - Date.parse(d.to) > DIESEL_OLD_MS ? `, ${clock(d.from)}-${clock(d.to)}` : '';
+    const each = GENERATORS.map(({ id, title }) => {
+        const g = d.generators?.[id];
+        if (g?.litres == null) return `${title}: no counter data`;
+        return `${title}: ${Math.round(g.litres).toLocaleString('en-IN')} L (${clock(g.from)}-${clock(g.to)}${g.resets ? ', counter was reset' : ''}${g.rejected ? ', bad readings left out' : ''})`;
+    });
+    return { value: Math.round(d.litres).toLocaleString('en-IN'), sub: `${d.reporting} of ${d.expected} reporting${period}`,
+             tip: `Diesel used since 06:00 rig time, from each generator's own litre counter.\n${each.join('\n')}` };
+}
